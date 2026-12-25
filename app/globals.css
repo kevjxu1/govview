@@ -1,0 +1,167 @@
+:root {
+  --text: #1a1f29;
+  --muted: #5a6473;
+  --line: #dde1e7;
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --link: #1d4ed8;
+  --yes: #166534;
+  --no: #9f1239;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.55 system-ui, sans-serif;
+}
+
+header,
+main,
+footer {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+a {
+  color: var(--link);
+}
+
+.brand {
+  font-size: 1.5rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+
+nav {
+  display: flex;
+  gap: 0.5rem;
+}
+
+nav a {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  text-decoration: none;
+}
+
+nav a[aria-current="page"] {
+  background: var(--text);
+  color: var(--card);
+}
+
+article,
+section {
+  margin: 1rem 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+article h2 {
+  margin: 0.25rem 0;
+  font-size: 1.2rem;
+}
+
+.muted,
+footer {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  font-weight: 700;
+}
+
+.yes {
+  color: var(--yes);
+}
+
+.no {
+  color: var(--no);
+}
+
+.badge {
+  display: inline-block;
+  margin-right: 0.25rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.warn,
+.notice {
+  border: 1px solid #d9a406;
+  background: #fff8db;
+  color: #6b4e00;
+}
+
+.notice {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+}
+
+table {
+  width: 100%;
+  margin: 0.75rem 0;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+th,
+td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+th:first-child {
+  text-align: left;
+}
+
+.members {
+  columns: 13rem;
+  padding: 0;
+  list-style: none;
+}
+
+.party {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.party.R {
+  color: #b91c1c;
+}
+
+.party.D {
+  color: #1d4ed8;
+}

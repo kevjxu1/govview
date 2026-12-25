@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { billRef, billText, needsHouseText, pickVersion, textNote, versionCaveat } from "../lib/bill.ts";
+import type { TextVersion } from "../lib/bill.ts";
+import { latestRoll, parseVote } from "../lib/house.ts";
+
+const voteXml = (yeas: number, nays: number) => `<?xml version="1.0"?>
+<rollcall-vote>
+  <vote-metadata>
+    <congress>119</congress><rollcall-num>7</rollcall-num><legis-num>H R 5</legis-num>
+    <vote-question>On Passage</vote-question><vote-type>YEA-AND-NAY</vote-type><vote-result>Passed</vote-result>
+    <action-date>5-Mar-2026</action-date><action-time time-etz="09:05">9:05 AM</action-time>
+    <vote-desc>Test Act</vote-desc>
+    <vote-totals>
+      <totals-by-party><party>Republican</party><yea-total>${yeas}</yea-total><nay-total>0</nay-total>
+        <present-total>0</present-total><not-voting-total>0</not-voting-total></totals-by-party>
+      <totals-by-vote><yea-total>${yeas}</yea-total><nay-total>${nays}</nay-total>
+        <present-total>0</present-total><not-voting-total>0</not-voting-total></totals-by-vote>
+    </vote-totals>
+  </vote-metadata>
+  <vote-data>
+    <recorded-vote><legislator name-id="A1" party="R" state="TX">Adams</legislator><vote>Aye</vote></recorded-vote>
+    <recorded-vote><legislator name-id="B1" party="D" state="CA">Baker</legislator><vote>No</vote></recorded-vote>
+  </vote-data>
+</rollcall-vote>`;
+
+test("reads a vote and treats Aye/No like Yea/Nay", () => {
+  const vote = parseVote(voteXml(1, 1), 2026)!;
+  assert.equal(vote.votedAt, "2026-03-05T09:05");
+  assert.deepEqual(vote.members.map((m) => m.choice), ["yes", "no"]);
+});
+
+test("rejects a vote whose members do not add up to the totals", () => {
+  assert.throws(() => parseVote(voteXml(2, 1), 2026), /total says 2/);
+});
+
+test("skips votes with no yea or nay, and rejects a web page served in place of a vote", () => {
+  assert.equal(parseVote(voteXml(0, 0), 2026), null);
+  assert.throws(() => parseVote("<html><body>Not found</body></html>", 2026), /not a House vote/);
+});
+
+test("finds the newest roll number on the Clerk's index page", () => {
+  assert.equal(latestRoll('<a href="vote.asp?year=2026&rollnumber=9">9</a><a href="?rollnumber=12">12</a>'), 12);
+  assert.equal(latestRoll("<html></html>"), 0);
+});
+
+const version = (type: string, date: string | null): TextVersion => ({
+  type,
+  date: date && `${date}T05:00:00Z`,
+  xmlUrl: `https://example.test/xml/${type}.xml`,
+});
+
+const versions = [
+  version("Enrolled Bill", null),
+  version("Reported in House", "2026-12-16"),
+  version("Engrossed in House", "2026-12-16"),
+  version("Introduced in House", "2026-01-30"),
+];
+
+test("picks the latest text on or before the vote, preferring the engrossed text on the same day", () => {
+  assert.equal(pickVersion(versions, "2026-12-16T12:00", "On Passage")!.type, "Engrossed in House");
+  assert.equal(pickVersion(versions, "2026-06-01T12:00", "On Passage")!.type, "Introduced in House");
+  assert.equal(pickVersion(versions, "2026-01-01T12:00", "On Passage"), null);
+});
+
+test("uses the final bill for a veto override", () => {
+  const question = "Passage, Objections of the President To The Contrary Notwithstanding";
+  assert.equal(pickVersion(versions, "2026-12-17T12:00", question)!.type, "Enrolled Bill");
+});
+
+test("warns when the text may not be what was voted on", () => {
+  const bill = billRef("H R 5", 119)!;
+  const reported = versions[1];
+  assert.match(versionCaveat(bill, reported, "On Motion to Suspend the Rules and Pass, as Amended", "Passed")!, /differ/);
+  assert.match(versionCaveat(bill, reported, "On Motion to Concur in the Senate Amendment", "Passed")!, /differ/);
+  assert.equal(versionCaveat(bill, versions[2], "On Motion to Suspend the Rules and Pass, as Amended", "Passed"), null);
+});
+
+test("maps bill numbers and ignores items that are not bills", () => {
+  assert.deepEqual(billRef("H CON RES 126", 119), { congress: 119, type: "hconres", number: "126" });
+  assert.equal(billRef("ADJOURN", 119), null);
+});
+
+test("flags texts that are easy to misread", () => {
+  const amendment = version("Engrossed Amendment Senate", "2026-12-16");
+  const edits = "(1) On page 8, line 14, strike 20 percent and insert 25 percent.";
+  const replacement = "Strike all after the enacting clause and insert the following:";
+  assert.equal(needsHouseText(amendment, edits), true);
+  assert.equal(needsHouseText(amendment, replacement), false);
+  assert.match(textNote(edits)!, /edits wording/);
+  assert.match(textNote(replacement)!, /title may not match/);
+  assert.equal(textNote("A plain new law."), null);
+});
+
+test("extracts bill text without metadata or struck-through language", () => {
+  const xml = `<bill><metadata><title>hidden</title></metadata><legis-body>
+    <section><enum>1.</enum><header>Short title</header><text>This is the <quote>Test</quote> Act.</text></section>
+    <section reported-display-style="strikethrough"><text>Removed words</text></section>
+  </legis-body></bill>`;
+  assert.equal(billText(xml), "1. Short title\nThis is the Test Act.");
+});

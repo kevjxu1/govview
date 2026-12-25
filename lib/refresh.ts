@@ -1,0 +1,128 @@
+import {
+  billPage,
+  billRef,
+  billStatusUrl,
+  billText,
+  editsUnseenWording,
+  needsHouseText,
+  officialSummary,
+  parseVersions,
+  pickVersion,
+  readableUrl,
+  textNote,
+  versionCaveat,
+  withHouseText,
+} from "./bill.ts";
+import { getSummary, getVote, saveSummary, saveVote, setMeta, setSummaryState } from "./db.ts";
+import type { SummaryState } from "./db.ts";
+import { fetchLatestVotes } from "./house.ts";
+import type { Vote } from "./house.ts";
+import { fetchText } from "./http.ts";
+import { aiConfig, EDITS_ONLY, isLongText, summarize, summaryKey } from "./summarize.ts";
+
+export const VOTE_COUNT = 10;
+
+async function summaryState(vote: Vote): Promise<SummaryState> {
+  const bill = billRef(vote.legisNum, vote.congress);
+  const state: SummaryState = {
+    status: "none",
+    note: "This vote is not tied to a bill or resolution.",
+    key: null,
+    sourceUrl: bill && billPage(bill),
+    versionLabel: null,
+  };
+  if (!bill) return state;
+  if (vote.isAmendment) {
+    return { ...state, note: "This vote was on an amendment. GovView does not fetch amendment text yet." };
+  }
+
+  const status = await fetchText(billStatusUrl(bill), { allow404: true });
+  const versions = status ? parseVersions(status) : [];
+  const version = pickVersion(versions, vote.votedAt, vote.question);
+  if (!status || !version) return { ...state, status: "pending", note: "The bill text has not been published yet." };
+
+  state.sourceUrl = readableUrl(version);
+  state.versionLabel = version.date ? `${version.type}, ${version.date.slice(0, 10)}` : version.type;
+
+  const config = aiConfig();
+  if (!config) return { ...state, status: "pending", note: "No AI model is configured." };
+
+  let text = billText((await fetchText(version.xmlUrl))!);
+  let warning = textNote(text);
+  if (needsHouseText(version, text)) {
+    const house = versions.find((v) => v.type === "Engrossed in House");
+    if (!house) return { ...state, status: "pending", note: "The House-passed text needed to read these changes is missing." };
+    text = withHouseText(billText((await fetchText(house.xmlUrl))!), text);
+    state.versionLabel += ", read together with the House-passed bill";
+    warning = "This vote was on the Senate's changes. The summary describes the House bill with those changes.";
+  }
+  const guidance = editsUnseenWording(text) ? EDITS_ONLY : "";
+  const key = summaryKey(config.deployment, guidance + text);
+
+  let summary = getSummary(key);
+  if (!summary) {
+    try {
+      const generated = await summarize(vote.title, text, guidance);
+      summary = generated.summary;
+      saveSummary(key, summary, generated.partial);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "content_filter") throw error;
+      const official = officialSummary(status, vote.votedAt);
+      if (!official) {
+        return {
+          ...state,
+          note: "The AI service's content filter declined to summarize this text, and there is no official summary yet.",
+        };
+      }
+      const { stage, ...content } = official;
+      summary = { ...content, keyPoints: [], whoItAffects: "", officialStage: stage };
+      saveSummary(key, summary, false);
+    }
+  }
+  const caveat = versionCaveat(bill, version, vote.question, vote.result);
+  const declined = summary.officialStage
+    ? "The AI service's content filter declined to summarize this text, so this is the official summary."
+    : null;
+  const long = isLongText(text)
+    ? "This is a very long bill, summarized section by section, so details are more likely to be missed or overstated."
+    : null;
+  return {
+    ...state,
+    key,
+    status: caveat ? "provisional" : "ready",
+    note: [declined, warning, !declined && long, caveat].filter(Boolean).join(" ") || null,
+  };
+}
+
+async function run(log: (message: string) => void) {
+  const { votes, errors } = await fetchLatestVotes(VOTE_COUNT);
+  for (const vote of votes) {
+    saveVote(vote);
+    try {
+      const state = await summaryState(vote);
+      setSummaryState(vote.id, state);
+      log(`Roll ${vote.roll} ${vote.legisNum}: ${state.status}${state.versionLabel ? ` (${state.versionLabel})` : ""}`);
+    } catch (error) {
+      // An earlier good summary is left in place; otherwise the vote stays "pending" until the next refresh.
+      errors.push(`Roll ${vote.roll}: ${(error as Error).message}`);
+      if (!getVote(vote.id)?.vote.summary) {
+        setSummaryState(vote.id, {
+          status: "pending",
+          note: "The summary could not be created. It will be retried at the next refresh.",
+          key: null,
+          sourceUrl: null,
+          versionLabel: null,
+        });
+      }
+    }
+  }
+  setMeta("last_refresh", new Date().toISOString());
+  return { count: votes.length, errors };
+}
+
+let running: ReturnType<typeof run> | undefined;
+
+export function refresh(log: (message: string) => void = console.log) {
+  running ??= run(log).finally(() => (running = undefined));
+  return running;
+}

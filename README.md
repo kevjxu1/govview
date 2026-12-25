@@ -1,0 +1,48 @@
+# GovView
+
+Plain-language view of the latest and most contested U.S. House votes. This is a prototype that runs on your own computer.
+
+## Run it
+
+Needs Node.js 24 and an Azure sign-in (`az login`) with access to an Azure OpenAI deployment.
+
+```powershell
+npm install
+Copy-Item .env.example .env.local   # then fill in your endpoint and deployment
+npm run refresh                     # fetch and summarize the latest 10 votes
+npm run dev                         # http://localhost:3000
+```
+
+While the app is running it refreshes every 12 hours. Without an AI setup, votes still appear and summaries show as pending.
+
+| Command | What it does |
+|---|---|
+| `npm test` | Tests for reading votes and choosing bill text |
+| `npm run typecheck` | Type check |
+| `npm run build` then `npm start` | Production build |
+
+## Where the data comes from
+
+| Data | Source | Key needed |
+|---|---|---|
+| Newest vote number | `clerk.house.gov/evslegacy/{year}/index.asp` | No |
+| Counts and each member's vote | `clerk.house.gov/evs/{year}/roll{number}.xml` | No |
+| Bill text versions and official summaries | GovInfo bill status files | No |
+| Summaries | Your Azure OpenAI deployment | Azure sign-in |
+
+Data is stored in `data/govview.db` (SQLite). Delete that file to start over; summaries will be generated again.
+
+## How summaries work
+
+- The text used is the latest version dated on or before the vote. Uncertain matches are marked provisional.
+- The AI writes a draft, then checks it against the text in a second pass.
+- When a text only edits wording that isn't shown, the one-line summary is fixed wording, because the model tends to guess the effect.
+- What each vote decided, and all counts and names, come from code and the vote record, not from AI.
+- If Azure's content filter declines a text, the official Congressional Research Service summary is shown.
+
+## Known limits
+
+- **AI summaries can still be wrong.** The second pass does not catch everything, especially on very long bills.
+- Amendment votes get no summary.
+- Votes without a yes or no (attendance checks, Speaker elections) are skipped.
+- No Senate votes and no representative tracking yet.
