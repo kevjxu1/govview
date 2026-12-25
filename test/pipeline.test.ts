@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { billRef, billText, needsHouseText, pickVersion, textNote, versionCaveat } from "../lib/bill.ts";
 import type { TextVersion } from "../lib/bill.ts";
-import { latestRoll, parseVote } from "../lib/house.ts";
+import { fetchLatestVotes, listRollCalls, parseVote } from "../lib/house.ts";
 
 const voteXml = (yeas: number, nays: number) => `<?xml version="1.0"?>
 <rollcall-vote>
@@ -39,9 +39,23 @@ test("skips votes with no yea or nay, and rejects a web page served in place of 
   assert.throws(() => parseVote("<html><body>Not found</body></html>", 2026), /not a House vote/);
 });
 
-test("finds the newest roll number on the Clerk's index page", () => {
-  assert.equal(latestRoll('<a href="vote.asp?year=2026&rollnumber=9">9</a><a href="?rollnumber=12">12</a>'), 12);
-  assert.equal(latestRoll("<html></html>"), 0);
+const listPage = (rolls: number[], next?: string) =>
+  Response.json({
+    houseRollCallVotes: rolls.map((roll) => ({ rollCallNumber: roll, sourceDataURL: `https://example.test/${roll}` })),
+    pagination: { next },
+  });
+
+test("reads every page of the vote list and puts the newest first", async (t) => {
+  const pages = [listPage([74, 72], "more"), listPage([383, 100])];
+  const fetch = t.mock.method(globalThis, "fetch", async () => pages.shift()!);
+  const calls = await listRollCalls(2026);
+  assert.deepEqual(calls.map((c) => c.roll), [383, 100, 74, 72]);
+  assert.match(String(fetch.mock.calls[1].arguments[0]), /house-vote\/119\/2\?.*offset=250/);
+});
+
+test("fails loudly when the list is unavailable instead of showing last year's votes", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 404 }));
+  await assert.rejects(fetchLatestVotes(10, new Date("2026-06-01T12:00:00Z")), /returned 404/);
 });
 
 const version = (type: string, date: string | null): TextVersion => ({

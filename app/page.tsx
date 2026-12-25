@@ -23,6 +23,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
           ? `Last updated ${new Date(updated).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}.`
           : "Loading votes for the first time. Refresh this page in a few minutes."}
       </p>
+      {getMeta("last_error") && (
+        <p className="notice">The latest update failed, so newer votes may be missing.</p>
+      )}
       {votes.map((vote) => (
         <article key={vote.id}>
           <p className="muted">

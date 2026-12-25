@@ -95,7 +95,11 @@ async function summaryState(vote: Vote): Promise<SummaryState> {
 }
 
 async function run(log: (message: string) => void) {
-  const { votes, errors } = await fetchLatestVotes(VOTE_COUNT);
+  const { votes, errors } = await fetchLatestVotes(VOTE_COUNT).catch((error) => {
+    setMeta("last_error", new Date().toISOString());
+    throw error;
+  });
+  setMeta("last_error", "");
   for (const vote of votes) {
     saveVote(vote);
     try {

@@ -46,11 +46,6 @@ const CHOICES: Record<string, Choice> = {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export function latestRoll(indexHtml: string): number {
-  const rolls = [...indexHtml.matchAll(/rollnumber=(\d+)/gi)].map((m) => Number(m[1]));
-  return rolls.length ? Math.max(...rolls) : 0;
-}
-
 /** Returns null for votes without a yes/no tally, such as quorum calls and Speaker elections. */
 export function parseVote(xml: string, year: number): Vote | null {
   const root = parser.parse(xml)["rollcall-vote"];
@@ -110,14 +105,37 @@ function isoDate(date: string, time = "00:00"): string {
   return `${year}-${String(monthNumber).padStart(2, "0")}-${day.padStart(2, "0")}T${time}`;
 }
 
+const LIST_API = "https://api.congress.gov/v3/house-vote";
+const PAGE_SIZE = 250;
+
+/** Every roll call Congress.gov lists for one year, newest first. The API does not return them in that order. */
+export async function listRollCalls(year: number, { allow404 = false } = {}) {
+  const congress = Math.floor((year - 1789) / 2) + 1;
+  const session = year % 2 ? 1 : 2;
+  // Sent as a header so the key never appears in an address or error message.
+  const headers = { "X-Api-Key": process.env.CONGRESS_API_KEY || "DEMO_KEY" };
+  const calls: { roll: number; url: string }[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = `${LIST_API}/${congress}/${session}?format=json&limit=${PAGE_SIZE}&offset=${offset}`;
+    const body = await fetchText(page, { allow404, headers });
+    if (body === null) break;
+    const data = JSON.parse(body);
+    if (!Array.isArray(data.houseRollCallVotes)) throw new Error("Congress.gov did not return a vote list");
+    for (const v of data.houseRollCallVotes) calls.push({ roll: Number(v.rollCallNumber), url: v.sourceDataURL });
+    if (!data.pagination?.next) break;
+  }
+  return calls.sort((a, b) => b.roll - a.roll);
+}
+
 export async function fetchLatestVotes(count: number, now = new Date()) {
   const votes: Vote[] = [];
   const errors: string[] = [];
   for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
-    const index = await fetchText(`https://clerk.house.gov/evslegacy/${year}/index.asp`, { allow404: true });
-    for (let roll = latestRoll(index ?? ""); roll > 0 && votes.length < count; roll--) {
+    // A new year can be missing from the list in early January. At other times "not found" means something broke.
+    const calls = await listRollCalls(year, { allow404: now.getMonth() === 0 });
+    for (const { roll, url } of calls) {
+      if (votes.length >= count) break;
       try {
-        const url = `https://clerk.house.gov/evs/${year}/roll${String(roll).padStart(3, "0")}.xml`;
         const vote = parseVote((await fetchText(url))!, year);
         if (vote) votes.push(vote);
       } catch (error) {

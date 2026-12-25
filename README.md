@@ -4,11 +4,11 @@ Plain-language view of the latest and most contested U.S. House votes. This is a
 
 ## Run it
 
-Needs Node.js 24 and an Azure sign-in (`az login`) with access to an Azure OpenAI deployment.
+Needs Node.js 24, an Azure sign-in (`az login`) with access to an Azure OpenAI deployment, and a free [Congress.gov API key](https://api.congress.gov/sign-up/).
 
 ```powershell
 npm install
-Copy-Item .env.example .env.local   # then fill in your endpoint and deployment
+Copy-Item .env.example .env.local   # then fill in your endpoint, deployment and key
 npm run refresh                     # fetch and summarize the latest 10 votes
 npm run dev                         # http://localhost:3000
 ```
@@ -25,7 +25,7 @@ While the app is running it refreshes every 12 hours. Without an AI setup, votes
 
 | Data | Source | Key needed |
 |---|---|---|
-| Newest vote number | `clerk.house.gov/evslegacy/{year}/index.asp` | No |
+| List of votes | Congress.gov API (`/v3/house-vote`) | Free key (`CONGRESS_API_KEY`) |
 | Counts and each member's vote | `clerk.house.gov/evs/{year}/roll{number}.xml` | No |
 | Bill text versions and official summaries | GovInfo bill status files | No |
 | Summaries | Your Azure OpenAI deployment | Azure sign-in |
