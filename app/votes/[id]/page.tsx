@@ -30,11 +30,6 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
         {formatDate(vote.votedAt)} · Roll call {vote.roll} · {vote.legisNum}
       </p>
       <h1>{vote.title}</h1>
-      {vote.description && (
-        <p>
-          <strong>Official description:</strong> {vote.description}
-        </p>
-      )}
       <p>
         <strong>This vote:</strong> {explainVote(vote)}
       </p>
