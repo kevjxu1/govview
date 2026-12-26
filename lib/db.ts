@@ -2,7 +2,9 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Member, PartyTotal, Vote } from "./house.ts";
-import type { Summary } from "./summarize.ts";
+import { migrate } from "./schema.ts";
+import { parseSummary } from "./summary-text.ts";
+import type { ParsedSummary } from "./summary-text.ts";
 
 export type SummaryStatus = "ready" | "provisional" | "pending" | "none";
 
@@ -14,7 +16,9 @@ export type SummaryState = {
   versionLabel: string | null;
 };
 
-export type StoredVote = Omit<Vote, "members"> & SummaryState & { summary: Summary | null; partial: boolean };
+export type StoredSummary = ParsedSummary & { generatedBy: string };
+
+export type StoredVote = Omit<Vote, "members"> & SummaryState & { summary: StoredSummary | null };
 
 /** What the front page gets: everything except the description, which only a vote's own page reads. */
 export type ListedVote = Omit<StoredVote, "description">;
@@ -25,29 +29,10 @@ export function db(): DatabaseSync {
   if (database) return database;
   const file = process.env.GOVVIEW_DB ?? path.join(process.cwd(), "data", "govview.db");
   mkdirSync(path.dirname(file), { recursive: true });
-  database = new DatabaseSync(file);
-  database.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
-  // Databases made before the table was renamed keep their rows and summaries.
-  const has = (sql: string) => Boolean(database!.prepare(sql).get());
-  if (has("SELECT 1 FROM sqlite_master WHERE name = 'votes'")) database.exec("ALTER TABLE votes RENAME TO roll_calls");
-  if (has("SELECT 1 FROM sqlite_master WHERE name = 'choices'")) database.exec("ALTER TABLE choices RENAME TO member_votes");
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS roll_calls (
-      id TEXT PRIMARY KEY, chamber TEXT NOT NULL, voted_at TEXT NOT NULL, data TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT,
-      description TEXT
-    );
-    CREATE TABLE IF NOT EXISTS member_votes (
-      vote_id TEXT NOT NULL, member_id TEXT NOT NULL, name TEXT NOT NULL, party TEXT NOT NULL,
-      state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (vote_id, member_id)
-    );
-    CREATE TABLE IF NOT EXISTS summaries (key TEXT PRIMARY KEY, content TEXT NOT NULL, partial INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-  `);
-  if (!has("SELECT 1 FROM pragma_table_info('roll_calls') WHERE name = 'description'")) {
-    database.exec("ALTER TABLE roll_calls ADD COLUMN description TEXT");
-  }
-  return database;
+  const opened = new DatabaseSync(file);
+  opened.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
+  migrate(opened);
+  return (database = opened);
 }
 
 export function saveVote(vote: Vote): void {
@@ -78,16 +63,24 @@ export function setSummaryState(voteId: string, state: SummaryState): void {
     .run(state.status, state.note, state.key, state.sourceUrl, state.versionLabel, voteId);
 }
 
-export function getSummary(key: string): Summary | null {
-  const row = db().prepare("SELECT content FROM summaries WHERE key = ?").get(key) as { content: string } | undefined;
-  return row ? JSON.parse(row.content) : null;
+export function getSummary(key: string): { content: string; generatedBy: string } | null {
+  const row = db().prepare("SELECT content, generated_by AS generatedBy FROM summaries WHERE key = ?").get(key);
+  return (row as { content: string; generatedBy: string } | undefined) ?? null;
 }
 
-export function saveSummary(key: string, summary: Summary, partial: boolean): void {
-  db().prepare("INSERT OR REPLACE INTO summaries VALUES (?, ?, ?)").run(key, JSON.stringify(summary), Number(partial));
+export function saveSummary(
+  key: string,
+  summary: { content: string; sourceUrl: string; generatedBy: string },
+): void {
+  db()
+    .prepare(
+      `INSERT OR REPLACE INTO summaries (key, content, source_url, generated_at, generated_by)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .run(key, summary.content, summary.sourceUrl, new Date().toISOString(), summary.generatedBy);
 }
 
-const COLUMNS = `v.data, v.status, v.note, v.summary_key, v.source_url, v.version_label, s.content, s.partial`;
+const COLUMNS = `v.data, v.status, v.note, v.summary_key, v.source_url, v.version_label, s.content, s.generated_by`;
 const FROM = `FROM roll_calls v LEFT JOIN summaries s ON s.key = v.summary_key`;
 
 function toListedVote(row: any): ListedVote {
@@ -98,8 +91,7 @@ function toListedVote(row: any): ListedVote {
     key: row.summary_key,
     sourceUrl: row.source_url,
     versionLabel: row.version_label,
-    summary: row.content ? JSON.parse(row.content) : null,
-    partial: Boolean(row.partial),
+    summary: row.content ? { ...parseSummary(row.content), generatedBy: row.generated_by } : null,
   };
 }
 

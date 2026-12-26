@@ -18,7 +18,9 @@ import type { SummaryState } from "./db.ts";
 import { fetchLatestVotes } from "./house.ts";
 import type { Vote } from "./house.ts";
 import { fetchText } from "./http.ts";
-import { aiConfig, EDITS_ONLY, isLongText, summarize, summaryKey } from "./summarize.ts";
+import { PARTIAL_NOTE } from "./schema.ts";
+import { aiConfig, EDITS_ONLY, isLongText, isPartialText, summarize, summaryKey } from "./summarize.ts";
+import { formatSummary, OFFICIAL_SOURCE } from "./summary-text.ts";
 
 export const VOTE_COUNT = 10;
 
@@ -59,12 +61,13 @@ async function summaryState(vote: Vote): Promise<SummaryState> {
   const guidance = editsUnseenWording(text) ? EDITS_ONLY : "";
   const key = summaryKey(config.deployment, guidance + text);
 
-  let summary = getSummary(key);
-  if (!summary) {
+  let generatedBy = getSummary(key)?.generatedBy;
+  if (!generatedBy) {
+    const source = { sourceUrl: state.sourceUrl };
     try {
-      const generated = await summarize(vote.title, text, guidance);
-      summary = generated.summary;
-      saveSummary(key, summary, generated.partial);
+      const content = formatSummary(await summarize(vote.title, text, guidance));
+      generatedBy = config.deployment;
+      saveSummary(key, { ...source, content, generatedBy });
     } catch (error) {
       if ((error as { code?: string }).code !== "content_filter") throw error;
       const official = officialSummary(status, vote.votedAt);
@@ -74,23 +77,27 @@ async function summaryState(vote: Vote): Promise<SummaryState> {
           note: "The AI service's content filter declined to summarize this text, and there is no official summary yet.",
         };
       }
-      const { stage, ...content } = official;
-      summary = { ...content, keyPoints: [], whoItAffects: "", officialStage: stage };
-      saveSummary(key, summary, false);
+      const { stage, ...parts } = official;
+      const content = formatSummary({ ...parts, keyPoints: [], whoItAffects: "", officialStage: stage });
+      generatedBy = OFFICIAL_SOURCE;
+      saveSummary(key, { ...source, content, generatedBy });
     }
   }
   const caveat = versionCaveat(bill, version, vote.question, vote.result);
-  const declined = summary.officialStage
+  const official = generatedBy === OFFICIAL_SOURCE;
+  const declined = official
     ? "The AI service's content filter declined to summarize this text, so this is the official summary."
     : null;
-  const long = isLongText(text)
-    ? "This is a very long bill, summarized section by section, so details are more likely to be missed or overstated."
-    : null;
+  const long =
+    !official && isLongText(text)
+      ? "This is a very long bill, summarized section by section, so details are more likely to be missed or overstated."
+      : null;
+  const partial = !official && isPartialText(text) ? PARTIAL_NOTE : null;
   return {
     ...state,
     key,
     status: caveat ? "provisional" : "ready",
-    note: [declined, warning, !declined && long, caveat].filter(Boolean).join(" ") || null,
+    note: [declined, warning, long, partial, caveat].filter(Boolean).join(" ") || null,
   };
 }
 

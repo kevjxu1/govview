@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getMeta, listVotes } from "../lib/db.ts";
 import { explainVote } from "../lib/explain.ts";
+import { OFFICIAL_SOURCE } from "../lib/summary-text.ts";
 import { formatDate, PartyTable, SourceLink, Tally } from "./parts.tsx";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
           </h2>
           {vote.summary ? (
             <p>
-              <span className="badge">{vote.summary.officialStage ? "Official summary" : "AI summary"}</span>
+              <span className="badge">
+                {vote.summary.generatedBy === OFFICIAL_SOURCE ? "Official summary" : "AI summary"}
+              </span>
               {vote.status === "provisional" && <span className="badge warn">Provisional</span>} {vote.summary.short}
             </p>
           ) : (

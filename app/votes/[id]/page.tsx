@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getVote } from "../../../lib/db.ts";
 import { explainVote } from "../../../lib/explain.ts";
 import type { Choice } from "../../../lib/house.ts";
+import { OFFICIAL_SOURCE } from "../../../lib/summary-text.ts";
 import { formatDate, PartyTable, SourceLink, Tally } from "../../parts.tsx";
 
 export const dynamic = "force-dynamic";
@@ -46,17 +47,16 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
           <>
             <p>
               <span className="badge">
-                {summary.officialStage ? "Official, by the Congressional Research Service" : "Written by AI"}
+                {summary.generatedBy === OFFICIAL_SOURCE ? `Official, by the ${OFFICIAL_SOURCE}` : "Written by AI"}
               </span>
               <span className="muted">
-                {summary.officialStage
+                {summary.generatedBy === OFFICIAL_SOURCE
                   ? ` Describes the bill at this stage: ${summary.officialStage}`
                   : ` from: ${vote.versionLabel}`}
               </span>
             </p>
             {vote.note && <p className="notice">{vote.note}</p>}
-            {vote.partial && <p className="notice">This text is very long. The summary covers only the first part.</p>}
-            {summary.overview.split(/\n+/).map((paragraph, i) => (
+            {summary.paragraphs.map((paragraph, i) => (
               <p key={i}>{paragraph}</p>
             ))}
             {summary.keyPoints.length > 0 && (
@@ -67,6 +67,10 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
                     <li key={i}>{point}</li>
                   ))}
                 </ul>
+              </>
+            )}
+            {summary.whoItAffects && (
+              <>
                 <h3>Who it affects</h3>
                 <p>{summary.whoItAffects}</p>
               </>

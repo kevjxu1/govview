@@ -21,12 +21,28 @@ test("renames an older votes table, keeps its rows and stores the description", 
       state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (vote_id, member_id)
     );
     INSERT INTO choices VALUES ('old', 'A1', 'Adams', 'R', 'TX', 'yes');
+    CREATE TABLE summaries (key TEXT PRIMARY KEY, content TEXT NOT NULL, partial INTEGER NOT NULL);
+    INSERT INTO summaries VALUES ('k', '{"short":"Short line.","overview":"First.\\nSecond.","keyPoints":["One","Two"],"whoItAffects":"Everyone."}', 1);
+    UPDATE votes SET summary_key = 'k', source_url = 'https://example.test/bill.htm';
   `);
   old.close();
   process.env.GOVVIEW_DB = file;
 
   assert.equal(getVote("old")!.vote.description, null);
   assert.equal(getVote("old")!.members[0].name, "Adams");
+  assert.deepEqual(getVote("old")!.vote.summary, {
+    short: "Short line.",
+    paragraphs: ["First.", "Second."],
+    keyPoints: ["One", "Two"],
+    whoItAffects: "Everyone.",
+    officialStage: null,
+    generatedBy: "gpt-4.1-mini",
+  });
+  assert.match(getVote("old")!.vote.note!, /only the first part/);
+  assert.deepEqual(
+    { ...db().prepare("SELECT source_url, generated_at FROM summaries").get() },
+    { source_url: "https://example.test/bill.htm", generated_at: null },
+  );
   saveVote({ id: "new", votedAt: "2026-01-02T00:00", description: "Protect & Serve Act", members: [] } as unknown as Vote);
   assert.equal(getVote("new")!.vote.description, "Protect & Serve Act");
   assert.ok(listVotes().every((vote) => !("description" in vote)), "the front page list must not read descriptions");

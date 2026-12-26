@@ -1,19 +1,13 @@
 import { createHash } from "node:crypto";
 import { AzureCliCredential, getBearerTokenProvider } from "@azure/identity";
 import OpenAI from "openai";
-
-export type Summary = {
-  short: string;
-  overview: string;
-  keyPoints: string[];
-  whoItAffects: string;
-  /** Set when this is the official summary instead of an AI one: the bill stage it describes. */
-  officialStage?: string;
-};
+import type { SummaryParts } from "./summary-text.ts";
 
 const CHUNK_CHARS = 60_000;
 const MAX_CHUNKS = 10;
 export const isLongText = (text: string) => text.length > CHUNK_CHARS;
+/** True when the text is so long that only the first part gets summarized. */
+export const isPartialText = (text: string) => splitText(text).length > MAX_CHUNKS;
 const PROMPT_VERSION = "3";
 
 const RULES = `You summarize U.S. legislative text for the general public.
@@ -91,7 +85,7 @@ const EDITS_SHORT =
 
 export const EDITS_ONLY = `This text edits wording in a law that you are not shown. In overview and keyPoints, describe each such edit as "inserts the words ... after ..." or "removes the words ...". In every field, do not use "include", "add to", "expand", "exclude" or "narrow" for these edits.\n`;
 
-export async function summarize(title: string, text: string, guidance = ""): Promise<{ summary: Summary; partial: boolean }> {
+export async function summarize(title: string, text: string, guidance = ""): Promise<SummaryParts> {
   const chunks = splitText(text);
   const partial = chunks.length > MAX_CHUNKS;
   let source = chunks[0];
@@ -106,8 +100,8 @@ export async function summarize(title: string, text: string, guidance = ""): Pro
   const material = `<text>\n${source}\n</text>`;
   const draft = await ask(`${guidance}${coverage}Summarize "${title}".\n\n${material}`, SCHEMA);
   const checked = await ask(`${guidance}${CHECK}\n\n${material}\n\n<draft>\n${draft}\n</draft>`, SCHEMA);
-  const summary: Summary = JSON.parse(checked);
+  const summary: SummaryParts = JSON.parse(checked);
   // The model tends to guess the effect in one-line form even when told not to, so that line is fixed.
   if (guidance === EDITS_ONLY) summary.short = EDITS_SHORT;
-  return { summary, partial };
+  return summary;
 }
