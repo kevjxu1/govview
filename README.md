@@ -1,6 +1,6 @@
 # GovView
 
-Plain-language view of the latest and most contested U.S. House votes. This is a prototype that runs on your own computer.
+Plain-language view of the latest and most contested U.S. House votes. This is a prototype: it runs on your own computer and can be deployed to Azure.
 
 ## Run it
 
@@ -59,6 +59,32 @@ Production uses PostgreSQL. Local testing uses SQLite in `data/govview.db`, with
 - When a text only edits wording that isn't shown, the one-line summary is fixed wording, because the model tends to guess the effect.
 - What each vote decided, and all counts and names, come from code and the vote record, not from AI.
 - If Azure's content filter declines a text, the official Congressional Research Service summary is shown.
+
+## Deploy to Azure
+
+Runs as a container on Azure Container Apps with PostgreSQL, defined in `infra/`. It needs an existing Key Vault holding a `congress-api-key` secret, and an existing Azure OpenAI deployment.
+
+```powershell
+$group = "rg-govview"
+$me = az ad signed-in-user show --query "{id:id, name:userPrincipalName}" -o json | ConvertFrom-Json
+$settings = "keyVaultName=<vault>", "openAiAccountName=<account>", "openAiResourceGroup=<group>",
+  "openAiDeployment=<deployment>", "adminObjectId=$($me.id)", "adminName=$($me.name)", "adminIpAddress=<your public IP>"
+
+# 1. Create everything except the app, then build the image in Azure.
+$out = az deployment group create -g $group -f infra/main.bicep -p $settings --query properties.outputs -o json | ConvertFrom-Json
+az acr build -r $out.registryName.value -t govview:v1 .
+
+# 2. Give the app's identity its database role (once).
+$env:PGHOST = $out.databaseHost.value; $env:PGUSER = $me.name
+$env:APP_NAME = $out.identityName.value; $env:APP_PRINCIPAL_ID = $out.identityPrincipalId.value
+node scripts/grant-app-access.ts
+Remove-Item Env:PGHOST, Env:PGUSER, Env:APP_NAME, Env:APP_PRINCIPAL_ID
+
+# 3. Create the app. For later releases, build a new tag and run only this step.
+az deployment group create -g $group -f infra/main.bicep -p $settings "image=$($out.registryServer.value)/govview:v1"
+```
+
+Anything in Azure can reach the database's sign-in page, because Container Apps has no small fixed set of addresses. Signing in still requires a Microsoft Entra identity with a database role.
 
 ## Known limits
 

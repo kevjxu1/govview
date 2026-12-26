@@ -8,8 +8,7 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1",
     "refresh": "node --env-file-if-exists=.env.local scripts/refresh.ts",
-    "typecheck": "tsc --noEmit",
-    "start:azure": "next start -H 0.0.0.0"
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
