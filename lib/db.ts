@@ -29,27 +29,50 @@ export function db(): DatabaseSync {
   if (database) return database;
   const file = process.env.GOVVIEW_DB ?? path.join(process.cwd(), "data", "govview.db");
   mkdirSync(path.dirname(file), { recursive: true });
-  const opened = new DatabaseSync(file);
+  const opened = new DatabaseSync(file, { enableForeignKeyConstraints: true });
   opened.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
   migrate(opened);
   return (database = opened);
 }
 
 export function saveVote(vote: Vote): void {
-  const { members, description, ...data } = vote;
+  const columns = {
+    id: vote.id,
+    chamber: "house",
+    year: vote.year,
+    congress: vote.congress,
+    roll: vote.roll,
+    voted_at: vote.votedAt,
+    legis_num: vote.legisNum,
+    title: vote.title,
+    description: vote.description,
+    question: vote.question,
+    vote_type: vote.voteType,
+    result: vote.result,
+    is_amendment: Number(vote.isAmendment),
+    yes_count: vote.yes,
+    no_count: vote.no,
+    present_count: vote.present,
+    not_voting_count: vote.notVoting,
+  };
+  const names = Object.keys(columns);
+  const updates = names.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`);
   const connection = db();
   connection.exec("BEGIN IMMEDIATE");
   try {
     connection
       .prepare(
-        `INSERT INTO roll_calls (id, chamber, voted_at, data, description) VALUES (?, 'house', ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET
-           voted_at = excluded.voted_at, data = excluded.data, description = excluded.description`,
+        `INSERT INTO roll_calls (${names}) VALUES (${names.map(() => "?")}) ON CONFLICT (id) DO UPDATE SET ${updates}`,
       )
-      .run(vote.id, vote.votedAt, JSON.stringify(data), description);
-    connection.prepare("DELETE FROM member_votes WHERE vote_id = ?").run(vote.id);
-    const insert = connection.prepare("INSERT INTO member_votes VALUES (?, ?, ?, ?, ?, ?)");
-    for (const m of members) insert.run(vote.id, m.id, m.name, m.party, m.state, m.choice);
+      .run(...Object.values(columns));
+
+    connection.prepare("DELETE FROM party_votes WHERE roll_call_id = ?").run(vote.id);
+    const addParty = connection.prepare("INSERT INTO party_votes VALUES (?, ?, ?, ?, ?, ?)");
+    for (const p of vote.parties) addParty.run(vote.id, p.party, p.yes, p.no, p.present, p.notVoting);
+
+    connection.prepare("DELETE FROM member_votes WHERE roll_call_id = ?").run(vote.id);
+    const addMember = connection.prepare("INSERT INTO member_votes VALUES (?, ?, ?, ?, ?, ?)");
+    for (const m of vote.members) addMember.run(vote.id, m.id, m.name, m.party, m.state, m.choice);
     connection.exec("COMMIT");
   } catch (error) {
     connection.exec("ROLLBACK");
@@ -70,7 +93,7 @@ export function getSummary(key: string): { content: string; generatedBy: string 
 
 export function saveSummary(
   key: string,
-  summary: { content: string; sourceUrl: string; generatedBy: string },
+  summary: { content: string; sourceUrl: string | null; generatedBy: string },
 ): void {
   db()
     .prepare(
@@ -80,26 +103,41 @@ export function saveSummary(
     .run(key, summary.content, summary.sourceUrl, new Date().toISOString(), summary.generatedBy);
 }
 
-const COLUMNS = `v.data, v.status, v.note, v.summary_key, v.source_url, v.version_label, s.content, s.generated_by`;
+const COLUMNS = `
+  v.id, v.year, v.congress, v.roll, v.voted_at AS votedAt, v.legis_num AS legisNum, v.title, v.question,
+  v.vote_type AS voteType, v.result, v.is_amendment AS isAmendment, v.yes_count AS yes, v.no_count AS "no",
+  v.present_count AS present, v.not_voting_count AS notVoting, v.status, v.note, v.summary_key AS "key",
+  v.source_url AS sourceUrl, v.version_label AS versionLabel, s.content, s.generated_by AS generatedBy`;
 const FROM = `FROM roll_calls v LEFT JOIN summaries s ON s.key = v.summary_key`;
+const PARTIES = `
+  SELECT roll_call_id, party, yes_count AS yes, no_count AS "no", present_count AS present,
+    not_voting_count AS notVoting
+  FROM party_votes`;
 
-function toListedVote(row: any): ListedVote {
+function toListedVote({ content, generatedBy, isAmendment, ...row }: any, parties: PartyTotal[]): ListedVote {
   return {
-    ...(JSON.parse(row.data) as Omit<Vote, "members" | "description"> & { parties: PartyTotal[] }),
-    status: row.status,
-    note: row.note,
-    key: row.summary_key,
-    sourceUrl: row.source_url,
-    versionLabel: row.version_label,
-    summary: row.content ? { ...parseSummary(row.content), generatedBy: row.generated_by } : null,
+    ...row,
+    isAmendment: Boolean(isAmendment),
+    parties,
+    summary: content ? { ...parseSummary(content), generatedBy } : null,
   };
 }
 
+/** Party totals in the order the vote file lists them, grouped by roll call. */
+function partiesByRollCall(rows: any[]): Map<string, PartyTotal[]> {
+  const grouped = new Map<string, PartyTotal[]>();
+  for (const { roll_call_id, ...party } of rows) {
+    grouped.set(roll_call_id, [...(grouped.get(roll_call_id) ?? []), party as PartyTotal]);
+  }
+  return grouped;
+}
+
 export function listVotes(sort: "recent" | "contested" = "recent"): ListedVote[] {
+  const parties = partiesByRollCall(db().prepare(`${PARTIES} ORDER BY rowid`).all());
   const votes = db()
     .prepare(`SELECT ${COLUMNS} ${FROM} ORDER BY v.voted_at DESC`)
     .all()
-    .map(toListedVote);
+    .map((row) => toListedVote(row, parties.get(row.id as string) ?? []));
   // Stable sort: votes with equal margins stay newest first.
   return sort === "contested" ? votes.sort((a, b) => margin(a) - margin(b)) : votes;
 }
@@ -110,10 +148,14 @@ export const margin = (vote: { yes: number; no: number }) => Math.abs(vote.yes -
 export function getVote(id: string): { vote: StoredVote; members: Member[] } | null {
   const row = db().prepare(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`).get(id);
   if (!row) return null;
+  const parties = partiesByRollCall(db().prepare(`${PARTIES} WHERE roll_call_id = ? ORDER BY rowid`).all(id));
   const members = db()
-    .prepare("SELECT member_id AS id, name, party, state, choice FROM member_votes WHERE vote_id = ? ORDER BY name, state")
+    .prepare(
+      `SELECT member_id AS id, name, party, state, choice FROM member_votes
+       WHERE roll_call_id = ? ORDER BY name, state`,
+    )
     .all(id) as unknown as Member[];
-  return { vote: { ...toListedVote(row), description: row.description as string | null }, members };
+  return { vote: toListedVote(row, parties.get(id) ?? []) as StoredVote, members };
 }
 
 export function getMeta(key: string): string | null {

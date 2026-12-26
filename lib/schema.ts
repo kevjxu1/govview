@@ -5,13 +5,21 @@ export const PARTIAL_NOTE = "This text is very long. The summary covers only the
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS roll_calls (
-    id TEXT PRIMARY KEY, chamber TEXT NOT NULL, voted_at TEXT NOT NULL, data TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT,
-    description TEXT
+    id TEXT PRIMARY KEY, chamber TEXT NOT NULL, year INTEGER NOT NULL, congress INTEGER NOT NULL,
+    roll INTEGER NOT NULL, voted_at TEXT NOT NULL, legis_num TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
+    question TEXT NOT NULL, vote_type TEXT NOT NULL, result TEXT NOT NULL, is_amendment INTEGER NOT NULL,
+    yes_count INTEGER NOT NULL, no_count INTEGER NOT NULL, present_count INTEGER NOT NULL,
+    not_voting_count INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT
+  );
+  CREATE TABLE IF NOT EXISTS party_votes (
+    roll_call_id TEXT NOT NULL REFERENCES roll_calls (id), party TEXT NOT NULL,
+    yes_count INTEGER NOT NULL, no_count INTEGER NOT NULL, present_count INTEGER NOT NULL,
+    not_voting_count INTEGER NOT NULL, PRIMARY KEY (roll_call_id, party)
   );
   CREATE TABLE IF NOT EXISTS member_votes (
-    vote_id TEXT NOT NULL, member_id TEXT NOT NULL, name TEXT NOT NULL, party TEXT NOT NULL,
-    state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (vote_id, member_id)
+    roll_call_id TEXT NOT NULL REFERENCES roll_calls (id), member_id TEXT NOT NULL, name TEXT NOT NULL,
+    party TEXT NOT NULL, state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (roll_call_id, member_id)
   );
   CREATE TABLE IF NOT EXISTS summaries (
     key TEXT PRIMARY KEY, content TEXT NOT NULL, source_url TEXT, generated_at DATETIME, generated_by TEXT NOT NULL
@@ -36,15 +44,58 @@ export function migrate(db: DatabaseSync): void {
     if (hasTable("roll_calls") && !hasColumn("roll_calls", "description")) {
       db.exec("ALTER TABLE roll_calls ADD COLUMN description TEXT");
     }
+    const oldRollCalls = hasColumn("roll_calls", "data");
+    if (oldRollCalls) {
+      db.exec("ALTER TABLE roll_calls RENAME TO roll_calls_old");
+      if (hasTable("member_votes")) db.exec("ALTER TABLE member_votes RENAME TO member_votes_old");
+    }
     const oldSummaries = hasColumn("summaries", "partial");
     if (oldSummaries) db.exec("ALTER TABLE summaries RENAME TO summaries_old");
     db.exec(SCHEMA);
+    if (oldRollCalls) convertRollCalls(db, hasTable("member_votes_old"));
     if (oldSummaries) convertSummaries(db);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+}
+
+/** Moves the fields of the old `data` JSON into columns and `party_votes`. */
+function convertRollCalls(db: DatabaseSync, hasMembers: boolean): void {
+  const field = (name: string) => `json_extract(data, '$.${name}')`;
+  db.exec(`
+    INSERT INTO roll_calls
+    SELECT id, chamber, ${field("year")}, ${field("congress")}, ${field("roll")}, voted_at, ${field("legisNum")},
+      ${field("title")}, description, ${field("question")}, ${field("voteType")}, ${field("result")},
+      ${field("isAmendment")}, ${field("yes")}, ${field("no")}, ${field("present")}, ${field("notVoting")},
+      status, note, summary_key, source_url, version_label
+    FROM roll_calls_old;
+
+    INSERT INTO party_votes
+    SELECT o.id, json_extract(p.value, '$.party'), json_extract(p.value, '$.yes'), json_extract(p.value, '$.no'),
+      json_extract(p.value, '$.present'), json_extract(p.value, '$.notVoting')
+    FROM roll_calls_old o, json_each(o.data, '$.parties') p
+    ORDER BY o.id, p.key;
+  `);
+  const count = (sql: string) => db.prepare(sql).get()!.n as number;
+  const expected = [
+    count("SELECT COUNT(*) AS n FROM roll_calls_old"),
+    count("SELECT coalesce(SUM(json_array_length(data, '$.parties')), 0) AS n FROM roll_calls_old"),
+  ];
+  const actual = [count("SELECT COUNT(*) AS n FROM roll_calls"), count("SELECT COUNT(*) AS n FROM party_votes")];
+  if (hasMembers) {
+    db.exec(`
+      INSERT INTO member_votes SELECT vote_id, member_id, name, party, state, choice FROM member_votes_old
+    `);
+    expected.push(count("SELECT COUNT(*) AS n FROM member_votes_old"));
+    actual.push(count("SELECT COUNT(*) AS n FROM member_votes"));
+    db.exec("DROP TABLE member_votes_old");
+  }
+  if (expected.join() !== actual.join()) {
+    throw new Error(`Database conversion lost rows: expected ${expected.join()}, got ${actual.join()}`);
+  }
+  db.exec("DROP TABLE roll_calls_old");
 }
 
 function convertSummaries(db: DatabaseSync): void {
