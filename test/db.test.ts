@@ -16,11 +16,17 @@ test("renames an older votes table, keeps its rows and stores the description", 
       status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT
     );
     INSERT INTO votes (id, chamber, voted_at, data) VALUES ('old', 'house', '2026-01-01T00:00', '{"id":"old"}');
+    CREATE TABLE choices (
+      vote_id TEXT NOT NULL, member_id TEXT NOT NULL, name TEXT NOT NULL, party TEXT NOT NULL,
+      state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (vote_id, member_id)
+    );
+    INSERT INTO choices VALUES ('old', 'A1', 'Adams', 'R', 'TX', 'yes');
   `);
   old.close();
   process.env.GOVVIEW_DB = file;
 
   assert.equal(getVote("old")!.vote.description, null);
+  assert.equal(getVote("old")!.members[0].name, "Adams");
   saveVote({ id: "new", votedAt: "2026-01-02T00:00", description: "Protect & Serve Act", members: [] } as unknown as Vote);
   assert.equal(getVote("new")!.vote.description, "Protect & Serve Act");
   assert.ok(listVotes().every((vote) => !("description" in vote)), "the front page list must not read descriptions");

@@ -30,13 +30,14 @@ export function db(): DatabaseSync {
   // Databases made before the table was renamed keep their rows and summaries.
   const has = (sql: string) => Boolean(database!.prepare(sql).get());
   if (has("SELECT 1 FROM sqlite_master WHERE name = 'votes'")) database.exec("ALTER TABLE votes RENAME TO roll_calls");
+  if (has("SELECT 1 FROM sqlite_master WHERE name = 'choices'")) database.exec("ALTER TABLE choices RENAME TO member_votes");
   database.exec(`
     CREATE TABLE IF NOT EXISTS roll_calls (
       id TEXT PRIMARY KEY, chamber TEXT NOT NULL, voted_at TEXT NOT NULL, data TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT,
       description TEXT
     );
-    CREATE TABLE IF NOT EXISTS choices (
+    CREATE TABLE IF NOT EXISTS member_votes (
       vote_id TEXT NOT NULL, member_id TEXT NOT NULL, name TEXT NOT NULL, party TEXT NOT NULL,
       state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (vote_id, member_id)
     );
@@ -61,8 +62,8 @@ export function saveVote(vote: Vote): void {
            voted_at = excluded.voted_at, data = excluded.data, description = excluded.description`,
       )
       .run(vote.id, vote.votedAt, JSON.stringify(data), description);
-    connection.prepare("DELETE FROM choices WHERE vote_id = ?").run(vote.id);
-    const insert = connection.prepare("INSERT INTO choices VALUES (?, ?, ?, ?, ?, ?)");
+    connection.prepare("DELETE FROM member_votes WHERE vote_id = ?").run(vote.id);
+    const insert = connection.prepare("INSERT INTO member_votes VALUES (?, ?, ?, ?, ?, ?)");
     for (const m of members) insert.run(vote.id, m.id, m.name, m.party, m.state, m.choice);
     connection.exec("COMMIT");
   } catch (error) {
@@ -118,7 +119,7 @@ export function getVote(id: string): { vote: StoredVote; members: Member[] } | n
   const row = db().prepare(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`).get(id);
   if (!row) return null;
   const members = db()
-    .prepare("SELECT member_id AS id, name, party, state, choice FROM choices WHERE vote_id = ? ORDER BY name, state")
+    .prepare("SELECT member_id AS id, name, party, state, choice FROM member_votes WHERE vote_id = ? ORDER BY name, state")
     .all(id) as unknown as Member[];
   return { vote: { ...toListedVote(row), description: row.description as string | null }, members };
 }
