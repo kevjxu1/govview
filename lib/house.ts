@@ -129,25 +129,3 @@ export async function listRollCalls(year: number, { allow404 = false } = {}) {
   }
   return calls.sort((a, b) => b.roll - a.roll);
 }
-
-export async function fetchLatestVotes(count: number, now = new Date()) {
-  const votes: Vote[] = [];
-  const errors: string[] = [];
-  for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
-    // A new year can be missing from the list in early January. At other times "not found" means something broke.
-    const calls = await listRollCalls(year, { allow404: now.getMonth() === 0 });
-    for (const { roll, url } of calls) {
-      if (votes.length >= count) break;
-      try {
-        const vote = parseVote((await fetchText(url))!, year);
-        if (vote) votes.push(vote);
-      } catch (error) {
-        errors.push(`${year} roll ${roll}: ${(error as Error).message}`);
-        if (errors.length > 5) throw new Error(`Too many vote files failed. ${errors.join("; ")}`);
-      }
-    }
-    if (votes.length >= count) break;
-  }
-  if (!votes.length) throw new Error(`No House votes found. ${errors.join("; ")}`);
-  return { votes, errors };
-}

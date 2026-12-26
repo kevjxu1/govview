@@ -158,6 +158,41 @@ export function getVote(id: string): { vote: StoredVote; members: Member[] } | n
   return { vote: toListedVote(row, parties.get(id) ?? []) as StoredVote, members };
 }
 
+export type Position = { year: number; roll: number };
+
+/** The last House roll call up to which everything has been fetched. */
+export function getFetchState(): Position | null {
+  const row = db().prepare("SELECT year, roll FROM fetch_state WHERE chamber = 'house'").get();
+  return row ? { ...(row as Position) } : null;
+}
+
+/** Never moves backward, so overlapping refreshes can't undo each other. */
+export function advanceFetchState({ year, roll }: Position): void {
+  db()
+    .prepare(
+      `INSERT INTO fetch_state (chamber, year, roll, updated_at) VALUES ('house', ?, ?, ?)
+       ON CONFLICT (chamber) DO UPDATE SET year = excluded.year, roll = excluded.roll, updated_at = excluded.updated_at
+       WHERE (excluded.year, excluded.roll) > (fetch_state.year, fetch_state.roll)`,
+    )
+    .run(year, roll, new Date().toISOString());
+}
+
+export function hasRollCall({ year, roll }: Position): boolean {
+  return Boolean(db().prepare("SELECT 1 FROM roll_calls WHERE id = ?").get(`${year}-house-${roll}`));
+}
+
+export function latestSaved(count: number): Position[] {
+  const rows = db().prepare("SELECT year, roll FROM roll_calls ORDER BY year DESC, roll DESC LIMIT ?").all(count);
+  return rows.map((row) => ({ ...(row as Position) }));
+}
+
+export function pendingIds(): string[] {
+  return db()
+    .prepare("SELECT id FROM roll_calls WHERE status = 'pending' ORDER BY year DESC, roll DESC")
+    .all()
+    .map((row) => row.id as string);
+}
+
 export function getMeta(key: string): string | null {
   const row = db().prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined;
   return row?.value ?? null;

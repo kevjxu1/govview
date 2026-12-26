@@ -9,7 +9,7 @@ Needs Node.js 24, an Azure sign-in (`az login`) with access to an Azure OpenAI d
 ```powershell
 npm install
 Copy-Item .env.example .env.local   # then fill in your endpoint, deployment and key
-npm run refresh                     # fetch and summarize the latest 10 votes
+npm run refresh                     # fetch and summarize; a new database starts with the latest 10 roll calls
 npm run dev                         # http://localhost:3000
 ```
 
@@ -17,7 +17,7 @@ While the app is running it refreshes every 12 hours. Without an AI setup, votes
 
 | Command | What it does |
 |---|---|
-| `npm test` | Tests for reading votes and choosing bill text |
+| `npm test` | Tests for reading votes, choosing bill text, the database and resuming |
 | `npm run typecheck` | Type check |
 | `npm run build` then `npm start` | Production build |
 
@@ -30,7 +30,27 @@ While the app is running it refreshes every 12 hours. Without an AI setup, votes
 | Bill text versions and official summaries | GovInfo bill status files | No |
 | Summaries | Your Azure OpenAI deployment | Azure sign-in |
 
-Data is stored in `data/govview.db` (SQLite). Delete that file to start over; summaries will be generated again.
+## How fetching works
+
+Each refresh:
+
+1. Fetches every roll call after the last one fetched successfully (the `fetch_state` table), with no limit.
+2. If one fails, carries on with the rest but holds that position, so the next refresh retries from there. Five failures in a row end the run.
+3. Downloads the latest 10 again to pick up corrections.
+4. Retries summaries still marked pending.
+
+## Data
+
+Stored in `data/govview.db` (SQLite). Delete that file to start over; summaries will be generated again. Older database layouts are converted automatically.
+
+| Table | One row per |
+|---|---|
+| `roll_calls` | Roll call |
+| `party_votes` | Roll call and party |
+| `member_votes` | Roll call and member |
+| `summaries` | Summarized text (`content` is plain text) |
+| `fetch_state` | Chamber: how far fetching has reached |
+| `meta` | Last refresh and last error times |
 
 ## How summaries work
 

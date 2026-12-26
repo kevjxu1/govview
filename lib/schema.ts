@@ -25,6 +25,9 @@ const SCHEMA = `
     key TEXT PRIMARY KEY, content TEXT NOT NULL, source_url TEXT, generated_at DATETIME, generated_by TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS fetch_state (
+    chamber TEXT PRIMARY KEY, year INTEGER NOT NULL, roll INTEGER NOT NULL, updated_at DATETIME NOT NULL
+  );
 `;
 
 // The model that wrote every summary saved before `generated_by` existed.

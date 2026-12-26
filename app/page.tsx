@@ -25,7 +25,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
           : "Loading votes for the first time. Refresh this page in a few minutes."}
       </p>
       {getMeta("last_error") && (
-        <p className="notice">The latest update failed, so newer votes may be missing.</p>
+        <p className="notice">The latest update was incomplete, so some votes may be missing.</p>
       )}
       {votes.map((vote) => (
         <article key={vote.id}>

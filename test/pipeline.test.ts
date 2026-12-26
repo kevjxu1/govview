@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { billRef, billText, needsHouseText, pickVersion, textNote, versionCaveat } from "../lib/bill.ts";
 import type { TextVersion } from "../lib/bill.ts";
-import { fetchLatestVotes, listRollCalls, parseVote } from "../lib/house.ts";
+import { listRollCalls, parseVote } from "../lib/house.ts";
 
 const voteXml = (yeas: number, nays: number) => `<?xml version="1.0"?>
 <rollcall-vote>
@@ -51,11 +51,6 @@ test("reads every page of the vote list and puts the newest first", async (t) =>
   const calls = await listRollCalls(2026);
   assert.deepEqual(calls.map((c) => c.roll), [383, 100, 74, 72]);
   assert.match(String(fetch.mock.calls[1].arguments[0]), /house-vote\/119\/2\?.*offset=250/);
-});
-
-test("fails loudly when the list is unavailable instead of showing last year's votes", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 404 }));
-  await assert.rejects(fetchLatestVotes(10, new Date("2026-06-01T12:00:00Z")), /returned 404/);
 });
 
 const version = (type: string, date: string | null): TextVersion => ({

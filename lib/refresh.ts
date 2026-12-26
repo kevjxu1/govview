@@ -13,18 +13,15 @@ import {
   versionCaveat,
   withHouseText,
 } from "./bill.ts";
-import { getSummary, getVote, saveSummary, saveVote, setMeta, setSummaryState } from "./db.ts";
-import type { SummaryState } from "./db.ts";
-import { fetchLatestVotes } from "./house.ts";
-import type { Vote } from "./house.ts";
+import { getSummary, getVote, pendingIds, saveSummary, setMeta, setSummaryState } from "./db.ts";
+import type { ListedVote, SummaryState } from "./db.ts";
 import { fetchText } from "./http.ts";
+import { fetchRollCalls } from "./resume.ts";
 import { PARTIAL_NOTE } from "./schema.ts";
 import { aiConfig, EDITS_ONLY, isLongText, isPartialText, summarize, summaryKey } from "./summarize.ts";
 import { formatSummary, OFFICIAL_SOURCE } from "./summary-text.ts";
 
-export const VOTE_COUNT = 10;
-
-async function summaryState(vote: Vote): Promise<SummaryState> {
+async function summaryState(vote: ListedVote): Promise<SummaryState> {
   const bill = billRef(vote.legisNum, vote.congress);
   const state: SummaryState = {
     status: "none",
@@ -74,6 +71,7 @@ async function summaryState(vote: Vote): Promise<SummaryState> {
       if (!official) {
         return {
           ...state,
+          status: "pending",
           note: "The AI service's content filter declined to summarize this text, and there is no official summary yet.",
         };
       }
@@ -101,14 +99,18 @@ async function summaryState(vote: Vote): Promise<SummaryState> {
   };
 }
 
-async function run(log: (message: string) => void) {
-  const { votes, errors } = await fetchLatestVotes(VOTE_COUNT).catch((error) => {
+async function run(log: (message: string) => void, now: Date) {
+  const fetched = await fetchRollCalls(now).catch((error) => {
     setMeta("last_error", new Date().toISOString());
     throw error;
   });
-  setMeta("last_error", "");
-  for (const vote of votes) {
-    saveVote(vote);
+  setMeta("last_error", fetched.incomplete ? new Date().toISOString() : "");
+
+  const { added, errors } = fetched;
+  const ids = new Set([...fetched.ids, ...pendingIds()]);
+  // Newest first, so readers see recent summaries soonest when catching up.
+  const stored = [...ids].map((id) => getVote(id)!.vote).sort((a, b) => b.year - a.year || b.roll - a.roll);
+  for (const vote of stored) {
     try {
       const state = await summaryState(vote);
       setSummaryState(vote.id, state);
@@ -116,7 +118,7 @@ async function run(log: (message: string) => void) {
     } catch (error) {
       // An earlier good summary is left in place; otherwise the vote stays "pending" until the next refresh.
       errors.push(`Roll ${vote.roll}: ${(error as Error).message}`);
-      if (!getVote(vote.id)?.vote.summary) {
+      if (!vote.summary) {
         setSummaryState(vote.id, {
           status: "pending",
           note: "The summary could not be created. It will be retried at the next refresh.",
@@ -128,12 +130,12 @@ async function run(log: (message: string) => void) {
     }
   }
   setMeta("last_refresh", new Date().toISOString());
-  return { count: votes.length, errors };
+  return { added, checked: stored.length, errors };
 }
 
 let running: ReturnType<typeof run> | undefined;
 
-export function refresh(log: (message: string) => void = console.log) {
-  running ??= run(log).finally(() => (running = undefined));
+export function refresh(log: (message: string) => void = console.log, now = new Date()) {
+  running ??= run(log, now).finally(() => (running = undefined));
   return running;
 }

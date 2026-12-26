@@ -1,0 +1,90 @@
+/** Decides which roll calls to download, picking up after the last one fetched successfully. */
+import { advanceFetchState, getFetchState, hasRollCall, latestSaved, saveVote } from "./db.ts";
+import type { Position } from "./db.ts";
+import { listRollCalls, parseVote } from "./house.ts";
+import { fetchText } from "./http.ts";
+
+/** How many roll calls a new database starts with, and how many are rechecked for corrections. */
+export const RECENT = 10;
+/** This many failures in a row looks like an outage, so the rest waits for the next run. */
+const MAX_FAILURES_IN_A_ROW = 5;
+
+const idOf = ({ year, roll }: Position) => `${year}-house-${roll}`;
+const clerkUrl = ({ year, roll }: Position) =>
+  `https://clerk.house.gov/evs/${year}/roll${String(roll).padStart(3, "0")}.xml`;
+
+// A new year can be missing from the list in early January. At other times "not found" means something broke.
+const list = (year: number, now: Date) => listRollCalls(year, { allow404: now.getMonth() === 0 });
+
+/** Downloads, checks and saves one roll call. Returns false for votes without yes/no results. */
+async function fetchAndSave(position: Position, url = clerkUrl(position)): Promise<boolean> {
+  const vote = parseVote((await fetchText(url))!, position.year);
+  if (vote) saveVote(vote);
+  return Boolean(vote);
+}
+
+async function startingPosition(now: Date): Promise<Position> {
+  const [newest] = latestSaved(1);
+  if (newest) return newest;
+  const found: Position[] = [];
+  for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
+    found.push(...(await list(year, now)).map(({ roll }) => ({ year, roll })));
+    if (found.length >= RECENT) break;
+  }
+  const oldest = found[Math.min(found.length, RECENT) - 1];
+  if (!oldest) throw new Error("No House votes found.");
+  return { year: oldest.year, roll: oldest.roll - 1 };
+}
+
+export async function fetchRollCalls(now = new Date()) {
+  const errors: string[] = [];
+  const saved = new Set<string>();
+  let added = 0;
+  let unbroken = true;
+  let failures = 0;
+  const giveUp = () => failures >= MAX_FAILURES_IN_A_ROW;
+  const attempt = async (position: Position, work: () => Promise<void>) => {
+    try {
+      await work();
+      failures = 0;
+      return true;
+    } catch (error) {
+      failures++;
+      errors.push(`${position.year} roll ${position.roll}: ${(error as Error).message}`);
+      return false;
+    }
+  };
+
+  const start = getFetchState() ?? (await startingPosition(now));
+  advanceFetchState(start);
+
+  for (let year = start.year; year <= now.getFullYear() && !giveUp(); year++) {
+    const urls = new Map((await list(year, now)).map(({ roll, url }) => [roll, url]));
+    const last = Math.max(0, ...urls.keys());
+    for (let roll = year === start.year ? start.roll + 1 : 1; roll <= last && !giveUp(); roll++) {
+      const position = { year, roll };
+      const ok = await attempt(position, async () => {
+        // Anything saved beyond a held position is already done.
+        if (!hasRollCall(position) && (await fetchAndSave(position, urls.get(roll)))) {
+          saved.add(idOf(position));
+          added++;
+        }
+      });
+      // A failure holds the position, so the next run starts again from there.
+      unbroken &&= ok;
+      if (unbroken) advanceFetchState(position);
+    }
+  }
+  const incomplete = errors.length > 0;
+
+  for (const position of latestSaved(RECENT)) {
+    if (giveUp()) break;
+    if (saved.has(idOf(position))) continue;
+    await attempt(position, async () => {
+      if (await fetchAndSave(position)) saved.add(idOf(position));
+    });
+  }
+  if (giveUp()) errors.push(`Stopped after ${MAX_FAILURES_IN_A_ROW} failures in a row; the next refresh will retry.`);
+
+  return { ids: [...saved], added, incomplete, errors };
+}
