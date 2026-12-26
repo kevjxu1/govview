@@ -53,21 +53,21 @@ const run = (date = "2026-06-01") => {
 };
 const asked = (part: string) => requested.some((url) => url.includes(part));
 
-test("an empty database starts with the latest 10", async () => {
-  lists[2026] = range(1, 12);
-  assert.equal((await run()).added, 10);
-  assert.deepEqual(await getFetchState(), { year: 2026, roll: 12 });
+test("an empty database starts with the latest 20", async () => {
+  lists[2026] = range(1, 22);
+  assert.equal((await run()).added, 20);
+  assert.deepEqual(await getFetchState(), { year: 2026, roll: 22 });
   assert.equal(await hasRollCall({ year: 2026, roll: 2 }), false);
   assert.equal((await getVote("2026-house-3"))!.vote.status, "pending");
 });
 
 test("a failure holds the position without blocking later roll calls", async () => {
-  lists[2026] = range(1, 25);
-  broken.add("2026/14");
+  lists[2026] = range(1, 45);
+  broken.add("2026/24");
   const result = await run();
-  assert.equal(result.added, 12, "all 13 new ones except the broken one");
-  assert.match(result.errors[0], /roll 14/);
-  assert.deepEqual(await getFetchState(), { year: 2026, roll: 13 });
+  assert.equal(result.added, 22, "all 23 new ones, with no limit, except the broken one");
+  assert.match(result.errors[0], /roll 24/);
+  assert.deepEqual(await getFetchState(), { year: 2026, roll: 23 });
   assert.ok(await getMeta("last_error"), "the front page is told the update was incomplete");
   assert.ok(asked("BILLSTATUS-119hr5"), "a pending summary is retried after it leaves the latest 10");
 });
@@ -75,10 +75,10 @@ test("a failure holds the position without blocking later roll calls", async () 
 test("the next run resumes from the failed roll call", async () => {
   broken.clear();
   assert.equal((await run()).added, 1);
-  assert.deepEqual(await getFetchState(), { year: 2026, roll: 25 });
+  assert.deepEqual(await getFetchState(), { year: 2026, roll: 45 });
   assert.equal(await getMeta("last_error"), "");
-  assert.ok(!asked("roll013.xml"), "nothing before the position is downloaded again");
-  assert.ok(asked("roll025.xml"), "recent roll calls are rechecked");
+  assert.ok(!asked("roll023.xml"), "nothing before the position is downloaded again");
+  assert.ok(asked("roll045.xml"), "recent roll calls are rechecked");
 });
 
 test("numbering restarts in a new year", async () => {

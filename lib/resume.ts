@@ -4,8 +4,10 @@ import type { Position } from "./db.ts";
 import { listRollCalls, parseVote } from "./house.ts";
 import { fetchText } from "./http.ts";
 
-/** How many roll calls a new database starts with, and how many are rechecked for corrections. */
-export const RECENT = 10;
+/** How many roll calls a new database starts with. Later runs take everything newer, with no limit. */
+export const FIRST_LOAD = 20;
+/** How many of the latest saved roll calls are downloaded again to pick up corrections. */
+export const RECHECK = 10;
 /** This many failures in a row looks like an outage, so the rest waits for the next run. */
 const MAX_FAILURES_IN_A_ROW = 5;
 
@@ -29,9 +31,9 @@ async function startingPosition(now: Date): Promise<Position> {
   const found: Position[] = [];
   for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
     found.push(...(await list(year, now)).map(({ roll }) => ({ year, roll })));
-    if (found.length >= RECENT) break;
+    if (found.length >= FIRST_LOAD) break;
   }
-  const oldest = found[Math.min(found.length, RECENT) - 1];
+  const oldest = found[Math.min(found.length, FIRST_LOAD) - 1];
   if (!oldest) throw new Error("No House votes found.");
   return { year: oldest.year, roll: oldest.roll - 1 };
 }
@@ -77,7 +79,7 @@ export async function fetchRollCalls(now = new Date()) {
   }
   const incomplete = errors.length > 0;
 
-  for (const position of await latestSaved(RECENT)) {
+  for (const position of await latestSaved(RECHECK)) {
     if (giveUp()) break;
     if (saved.has(idOf(position))) continue;
     await attempt(position, async () => {

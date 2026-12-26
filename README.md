@@ -9,7 +9,7 @@ Needs Node.js 24, an Azure sign-in (`az login`) with access to an Azure OpenAI d
 ```powershell
 npm install
 Copy-Item .env.example .env.local   # then fill in your endpoint, deployment and key
-npm run refresh                     # fetch and summarize; a new database starts with the latest 10 roll calls
+npm run refresh                     # fetch and summarize; a new database starts with the latest 20 roll calls
 npm run dev                         # http://localhost:3000
 ```
 
@@ -32,7 +32,7 @@ While the app is running it refreshes every 12 hours. Without an AI setup, votes
 
 ## How fetching works
 
-Each refresh:
+A new database starts with the latest 20 roll calls. Each refresh:
 
 1. Fetches every roll call after the last one fetched successfully (the `fetch_state` table), with no limit.
 2. If one fails, carries on with the rest but holds that position, so the next refresh retries from there. Five failures in a row end the run.
