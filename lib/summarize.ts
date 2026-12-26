@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { getBearerTokenProvider } from "@azure/identity";
 import OpenAI from "openai";
 import { azureCredential } from "./azure.ts";
+import { codedError } from "./log.ts";
 import type { SummaryParts } from "./summary-text.ts";
 
 const CHUNK_CHARS = 60_000;
@@ -77,7 +78,7 @@ async function ask(user: string, schema?: typeof SCHEMA): Promise<string> {
     ...(schema && { response_format: { type: "json_schema", json_schema: { name: "summary", strict: true, schema } } }),
   });
   const content = completion.choices[0]?.message.content;
-  if (!content) throw new Error("The model returned no text");
+  if (!content) throw codedError("EMPTY_MODEL_RESPONSE", "The model returned no text");
   return content;
 }
 

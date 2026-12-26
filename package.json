@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start -H 127.0.0.1",
     "refresh": "node --env-file-if-exists=.env.local scripts/refresh.ts",
+    "logs:maintain": "node --env-file-if-exists=.env.local scripts/maintain-logs.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
@@ -21,8 +22,11 @@
     "next": "^16.5.3",
     "openai": "^7.79.0",
     "pg": "^8.23.1",
+    "pino": "^10.4.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "rotating-file-stream": "^4.0.0",
+    "tar": "^8.1.10"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",

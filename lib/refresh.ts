@@ -16,6 +16,7 @@ import {
 import { getSummary, getVote, pendingIds, saveSummary, setMeta, setSummaryState } from "./db.ts";
 import type { ListedVote, SummaryState } from "./db.ts";
 import { fetchText } from "./http.ts";
+import { errorCode, serverLog } from "./log.ts";
 import { fetchRollCalls } from "./resume.ts";
 import { PARTIAL_NOTE } from "./schema.ts";
 import { aiConfig, EDITS_ONLY, isLongText, isPartialText, summarize, summaryKey } from "./summarize.ts";
@@ -121,9 +122,11 @@ async function run(log: (message: string) => void, now: Date) {
       const state = await summaryState(vote);
       await setSummaryState(vote.id, state);
       log(`Roll ${vote.roll} ${vote.legisNum}: ${state.status}${state.versionLabel ? ` (${state.versionLabel})` : ""}`);
+      serverLog()?.info({ year: vote.year, roll: vote.roll, step: "summarize", status: state.status }, "summary checked");
     } catch (error) {
       // An earlier good summary is left in place; otherwise the vote stays "pending" until the next refresh.
       errors.push(`Roll ${vote.roll}: ${(error as Error).message}`);
+      serverLog()?.error({ code: errorCode(error), year: vote.year, roll: vote.roll, step: "summarize" }, "summary failed");
       if (!vote.summary) {
         await setSummaryState(vote.id, {
           status: "pending",
@@ -141,7 +144,8 @@ async function run(log: (message: string) => void, now: Date) {
 
 let running: ReturnType<typeof run> | undefined;
 
-export function refresh(log: (message: string) => void = console.log, now = new Date()) {
+/** `log` receives progress for command-line use; the server relies on its log files. */
+export function refresh(log: (message: string) => void = () => {}, now = new Date()) {
   running ??= run(log, now).finally(() => (running = undefined));
   return running;
 }

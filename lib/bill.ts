@@ -1,4 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
+import { codedError } from "./log.ts";
 
 export type TextVersion = { type: string; date: string | null; xmlUrl: string };
 
@@ -38,7 +39,7 @@ const statusParser = new XMLParser({ parseTagValue: false, isArray: (name) => na
 
 export function parseVersions(billStatusXml: string): TextVersion[] {
   const bill = statusParser.parse(billStatusXml).billStatus?.bill;
-  if (!bill) throw new Error("Response is not a bill status file");
+  if (!bill) throw codedError("NOT_BILL_STATUS", "Response is not a bill status file");
   return (bill.textVersions?.item ?? []).flatMap((item: any) => {
     const xmlUrl = item.formats?.item?.map((f: any) => f.url).find((url: string) => url.includes("/xml/"));
     return xmlUrl ? [{ type: item.type, date: item.date || null, xmlUrl }] : [];

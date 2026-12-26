@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import { azureCredential, onAzure } from "./azure.ts";
+import { codedError, errorCode, serverLog } from "./log.ts";
 import { migrate, POSTGRES_SCHEMA } from "./schema.ts";
 
 export type Query = (sql: string, params?: unknown[]) => Promise<any[]>;
@@ -66,7 +67,11 @@ async function openPostgres(): Promise<Database> {
     connectionTimeoutMillis: 30_000,
     allowExitOnIdle: true,
   });
-  pool.on("error", (error) => console.error("Database connection lost:", error.message));
+  pool.on("error", (error) => {
+    const log = serverLog();
+    if (log) log.error({ code: errorCode(error), step: "database" }, "database connection lost");
+    else console.error("Database connection lost:", error.message);
+  });
 
   const runner =
     (client: pg.Pool | pg.PoolClient): Query =>
@@ -107,7 +112,7 @@ async function openPostgres(): Promise<Database> {
 
 async function open(): Promise<Database> {
   if (process.env.PGHOST) return openPostgres();
-  if (onAzure()) throw new Error("PGHOST is not set. SQLite is for local testing only.");
+  if (onAzure()) throw codedError("PGHOST_NOT_SET", "PGHOST is not set. SQLite is for local testing only.");
   return openSqlite();
 }
 

@@ -105,7 +105,8 @@ function convertRollCalls(db: DatabaseSync, hasMembers: boolean): void {
     db.exec("DROP TABLE member_votes_old");
   }
   if (expected.join() !== actual.join()) {
-    throw new Error(`Database conversion lost rows: expected ${expected.join()}, got ${actual.join()}`);
+    const message = `Database conversion lost rows: expected ${expected.join()}, got ${actual.join()}`;
+    throw Object.assign(new Error(message), { code: "CONVERSION_LOST_ROWS" });
   }
   db.exec("DROP TABLE roll_calls_old");
 }

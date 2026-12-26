@@ -1,4 +1,5 @@
 import { getMeta } from "./db.ts";
+import { errorCode, serverLog } from "./log.ts";
 import { refresh } from "./refresh.ts";
 
 const EVERY = 12 * 60 * 60 * 1000;
@@ -13,10 +14,10 @@ export function startSchedule(): void {
     try {
       const last = await getMeta("last_refresh");
       if (last && Date.now() - Date.parse(last) < EVERY) return;
-      const { errors } = await refresh();
-      errors.forEach((e) => console.error(e));
+      // Failures for single roll calls are logged where they happen.
+      await refresh();
     } catch (error) {
-      console.error("Refresh failed:", error);
+      serverLog()?.error({ code: errorCode(error), step: "refresh" }, "refresh failed");
     }
   };
   state.govviewSchedule = setInterval(refreshIfDue, CHECK);

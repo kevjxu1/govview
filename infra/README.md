@@ -1,6 +1,6 @@
 # Deploying GovView to Azure
 
-`main.bicep` describes the Azure resources: a container app, its image registry and a PostgreSQL database. It needs an existing Key Vault holding a `congress-api-key` secret, and an existing Azure OpenAI deployment.
+`main.bicep` describes the Azure resources: a container app, its image registry, a PostgreSQL database and a storage account whose file share keeps the app's [log files](../DEVELOPMENT.md#server-logs) at `/var/log/govview`. It needs an existing Key Vault holding a `congress-api-key` secret, and an existing Azure OpenAI deployment.
 
 Run these from the repository root.
 

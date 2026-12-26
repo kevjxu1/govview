@@ -2,5 +2,6 @@
 .next
 node_modules
 data
+.local
 .env*
 *.tsbuildinfo

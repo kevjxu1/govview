@@ -1,3 +1,5 @@
+import { codedError } from "./log.ts";
+
 export async function fetchText(
   url: string,
   { allow404 = false, headers = {} }: { allow404?: boolean; headers?: Record<string, string> } = {},
@@ -8,6 +10,6 @@ export async function fetchText(
     headers: { "User-Agent": "GovView prototype", ...headers },
   });
   if (allow404 && response.status === 404) return null;
-  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  if (!response.ok) throw codedError(`HTTP_${response.status}`, `${url} returned ${response.status}`);
   return response.text();
 }

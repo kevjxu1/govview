@@ -76,6 +76,44 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   }
 }
 
+// The app's log files. The container's own disk is lost at every restart and release.
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: 'stgovview${suffix}'
+  location: location
+  tags: tags
+  kind: 'StorageV2'
+  sku: { name: 'Standard_LRS' }
+  properties: {
+    supportsHttpsTrafficOnly: true
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+  }
+}
+
+resource fileService 'Microsoft.Storage/storageAccounts/fileServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+}
+
+resource logShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-05-01' = {
+  parent: fileService
+  name: 'logs'
+  properties: { shareQuota: 5 }
+}
+
+resource logStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
+  parent: environment
+  name: 'logs'
+  properties: {
+    azureFile: {
+      accountName: storage.name
+      accountKey: storage.listKeys().keys[0].value
+      shareName: logShare.name
+      accessMode: 'ReadWrite'
+    }
+  }
+}
+
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
   name: 'psql-govview-${suffix}'
   location: location
@@ -195,6 +233,16 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
             { name: 'AZURE_OPENAI_DEPLOYMENT', value: openAiDeployment }
             { name: 'CONGRESS_API_KEY', secretRef: 'congress-api-key' }
           ]
+          volumeMounts: [{ volumeName: 'logs', mountPath: '/var/log/govview' }]
+        }
+      ]
+      volumes: [
+        {
+          name: 'logs'
+          storageType: 'AzureFile'
+          storageName: logStorage.name
+          // Owned by the image's "node" user. nobrl avoids lock errors on SMB.
+          mountOptions: 'uid=1000,gid=1000,dir_mode=0770,file_mode=0660,nobrl'
         }
       ]
       // Exactly one copy: the 12-hour refresh runs inside the app, so it must neither stop nor run twice.

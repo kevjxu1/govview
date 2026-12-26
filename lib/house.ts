@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
 import { fetchText } from "./http.ts";
+import { codedError } from "./log.ts";
 
 export type Choice = "yes" | "no" | "present" | "not_voting";
 
@@ -51,7 +52,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** Returns null for votes without a yes/no tally, such as quorum calls and Speaker elections. */
 export function parseVote(xml: string, year: number): Vote | null {
   const root = parser.parse(xml)["rollcall-vote"];
-  if (!root) throw new Error("Response is not a House vote file");
+  if (!root) throw codedError("NOT_HOUSE_VOTE", "Response is not a House vote file");
   const meta = root["vote-metadata"];
   const totals = meta["vote-totals"]["totals-by-vote"];
   const yes = Number(totals?.["yea-total"] ?? 0);
@@ -60,7 +61,7 @@ export function parseVote(xml: string, year: number): Vote | null {
 
   const members: Member[] = root["vote-data"]["recorded-vote"].map((row: any) => {
     const choice = CHOICES[row.vote];
-    if (!choice) throw new Error(`Unknown vote value "${row.vote}"`);
+    if (!choice) throw codedError("UNKNOWN_VOTE_VALUE", `Unknown vote value "${row.vote}"`);
     const who = row.legislator;
     return { id: who["name-id"], name: who["#text"], party: who.party, state: who.state, choice };
   });
@@ -96,7 +97,8 @@ export function parseVote(xml: string, year: number): Vote | null {
   for (const [choice, total] of Object.entries(expected)) {
     const counted = members.filter((m) => m.choice === choice).length;
     if (counted !== total) {
-      throw new Error(`Roll ${vote.roll}: ${counted} members voted "${choice}" but the total says ${total}`);
+      const message = `Roll ${vote.roll}: ${counted} members voted "${choice}" but the total says ${total}`;
+      throw codedError("VOTE_TOTAL_MISMATCH", message);
     }
   }
   return vote;
@@ -123,7 +125,9 @@ export async function listRollCalls(year: number, { allow404 = false } = {}) {
     const body = await fetchText(page, { allow404, headers });
     if (body === null) break;
     const data = JSON.parse(body);
-    if (!Array.isArray(data.houseRollCallVotes)) throw new Error("Congress.gov did not return a vote list");
+    if (!Array.isArray(data.houseRollCallVotes)) {
+      throw codedError("NO_VOTE_LIST", "Congress.gov did not return a vote list");
+    }
     for (const v of data.houseRollCallVotes) calls.push({ roll: Number(v.rollCallNumber), url: v.sourceDataURL });
     if (!data.pagination?.next) break;
   }

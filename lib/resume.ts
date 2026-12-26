@@ -3,6 +3,7 @@ import { advanceFetchState, getFetchState, hasRollCall, latestSaved, saveVote } 
 import type { Position } from "./db.ts";
 import { listRollCalls, parseVote } from "./house.ts";
 import { fetchText } from "./http.ts";
+import { codedError, errorCode, serverLog } from "./log.ts";
 
 /** How many roll calls a new database starts with. Later runs take everything newer, with no limit. */
 export const FIRST_LOAD = 20;
@@ -34,7 +35,7 @@ async function startingPosition(now: Date): Promise<Position> {
     if (found.length >= FIRST_LOAD) break;
   }
   const oldest = found[Math.min(found.length, FIRST_LOAD) - 1];
-  if (!oldest) throw new Error("No House votes found.");
+  if (!oldest) throw codedError("NO_HOUSE_VOTES", "No House votes found.");
   return { year: oldest.year, roll: oldest.roll - 1 };
 }
 
@@ -45,7 +46,7 @@ export async function fetchRollCalls(now = new Date()) {
   let unbroken = true;
   let failures = 0;
   const giveUp = () => failures >= MAX_FAILURES_IN_A_ROW;
-  const attempt = async (position: Position, work: () => Promise<void>) => {
+  const attempt = async (step: "fetch" | "recheck", position: Position, work: () => Promise<void>) => {
     try {
       await work();
       failures = 0;
@@ -53,6 +54,8 @@ export async function fetchRollCalls(now = new Date()) {
     } catch (error) {
       failures++;
       errors.push(`${position.year} roll ${position.roll}: ${(error as Error).message}`);
+      const { year, roll } = position;
+      serverLog()?.error({ code: errorCode(error), year, roll, step }, "roll call failed");
       return false;
     }
   };
@@ -65,7 +68,7 @@ export async function fetchRollCalls(now = new Date()) {
     const last = Math.max(0, ...urls.keys());
     for (let roll = year === start.year ? start.roll + 1 : 1; roll <= last && !giveUp(); roll++) {
       const position = { year, roll };
-      const ok = await attempt(position, async () => {
+      const ok = await attempt("fetch", position, async () => {
         // Anything saved beyond a held position is already done.
         if (!(await hasRollCall(position)) && (await fetchAndSave(position, urls.get(roll)))) {
           saved.add(idOf(position));
@@ -82,11 +85,14 @@ export async function fetchRollCalls(now = new Date()) {
   for (const position of await latestSaved(RECHECK)) {
     if (giveUp()) break;
     if (saved.has(idOf(position))) continue;
-    await attempt(position, async () => {
+    await attempt("recheck", position, async () => {
       if (await fetchAndSave(position)) saved.add(idOf(position));
     });
   }
-  if (giveUp()) errors.push(`Stopped after ${MAX_FAILURES_IN_A_ROW} failures in a row; the next refresh will retry.`);
+  if (giveUp()) {
+    errors.push(`Stopped after ${MAX_FAILURES_IN_A_ROW} failures in a row; the next refresh will retry.`);
+    serverLog()?.error({ code: "TOO_MANY_FAILURES", step: "fetch" }, "refresh stopped early");
+  }
 
   return { ids: [...saved], added, incomplete, errors };
 }
