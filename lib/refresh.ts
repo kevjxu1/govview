@@ -4,14 +4,14 @@ import {
   billStatusUrl,
   billText,
   editsUnseenWording,
-  needsHouseText,
+  neededBase,
   officialSummary,
   parseVersions,
   pickVersion,
   readableUrl,
   textNote,
   versionCaveat,
-  withHouseText,
+  withBaseText,
 } from "./bill.ts";
 import { getSummary, getVote, pendingIds, saveSummary, setMeta, setSummaryState } from "./db.ts";
 import type { ListedVote, SummaryState } from "./db.ts";
@@ -48,12 +48,17 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
 
   let text = billText((await fetchText(version.xmlUrl))!);
   let warning = textNote(text);
-  if (needsHouseText(version, text)) {
-    const house = versions.find((v) => v.type === "Engrossed in House");
-    if (!house) return { ...state, status: "pending", note: "The House-passed text needed to read these changes is missing." };
-    text = withHouseText(billText((await fetchText(house.xmlUrl))!), text);
-    state.versionLabel += ", read together with the House-passed bill";
-    warning = "This vote was on the Senate's changes. The summary describes the House bill with those changes.";
+  const needed = neededBase(bill, version, text);
+  if (needed) {
+    const base = versions.find((v) => v.type === needed.base);
+    if (!base) {
+      return { ...state, status: "pending", note: `The ${needed.passedBy}-passed text needed to read these changes is missing.` };
+    }
+    text = withBaseText(needed, billText((await fetchText(base.xmlUrl))!), text);
+    state.versionLabel += `, read together with the ${needed.passedBy}-passed bill`;
+    warning =
+      `This vote was on the ${needed.changedBy}'s changes. The summary describes the ${needed.passedBy} bill ` +
+      "with those changes, which may not all have been applied exactly.";
   }
   const guidance = editsUnseenWording(text) ? EDITS_ONLY : "";
   const key = summaryKey(config.deployment, guidance + text);

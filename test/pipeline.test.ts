@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { billRef, billText, needsHouseText, pickVersion, textNote, versionCaveat } from "../lib/bill.ts";
+import { billRef, billText, neededBase, pickVersion, textNote, versionCaveat } from "../lib/bill.ts";
 import type { TextVersion } from "../lib/bill.ts";
 import { listRollCalls, parseVote } from "../lib/house.ts";
 
@@ -92,10 +92,15 @@ test("maps bill numbers and ignores items that are not bills", () => {
 
 test("flags texts that are easy to misread", () => {
   const amendment = version("Engrossed Amendment Senate", "2026-12-16");
+  const houseAmendment = version("Engrossed Amendment House", "2026-12-15");
+  const houseBill = billRef("H R 5", 119)!;
+  const senateBill = billRef("S 5", 119)!;
   const edits = "(1) On page 8, line 14, strike 20 percent and insert 25 percent.";
   const replacement = "Strike all after the enacting clause and insert the following:";
-  assert.equal(needsHouseText(amendment, edits), true);
-  assert.equal(needsHouseText(amendment, replacement), false);
+  assert.equal(neededBase(houseBill, amendment, edits)!.base, "Engrossed in House");
+  assert.equal(neededBase(senateBill, houseAmendment, edits)!.base, "Engrossed in Senate");
+  assert.equal(neededBase(houseBill, amendment, replacement), null);
+  assert.equal(neededBase(senateBill, houseAmendment, replacement), null);
   assert.match(textNote(edits)!, /edits wording/);
   assert.match(textNote(replacement)!, /title may not match/);
   assert.equal(textNote("A plain new law."), null);

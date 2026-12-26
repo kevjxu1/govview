@@ -69,12 +69,24 @@ export function officialSummary(billStatusXml: string, voteDate: string) {
 
 const REPLACED = /strike all after the (enacting|resolving) clause/i;
 
-/** True for a Senate amendment that only makes small edits, which means nothing without the House's bill. */
-export const needsHouseText = (version: TextVersion, text: string) =>
-  version.type === "Engrossed Amendment Senate" && !REPLACED.test(text);
+const OTHER_CHAMBER: Record<string, { billType: string; base: string; passedBy: string; changedBy: string }> = {
+  "Engrossed Amendment Senate": { billType: "h", base: "Engrossed in House", passedBy: "House", changedBy: "Senate" },
+  "Engrossed Amendment House": { billType: "s", base: "Engrossed in Senate", passedBy: "Senate", changedBy: "House" },
+};
 
-export const withHouseText = (house: string, changes: string) =>
-  `THE BILL AS THE HOUSE PASSED IT:\n${house}\n\nTHE SENATE'S CHANGES TO THAT BILL:\n${changes}`;
+/** For an amendment that only edits the other chamber's bill: which text is needed to make sense of it. */
+export function neededBase(bill: Bill, version: TextVersion, text: string) {
+  const match = OTHER_CHAMBER[version.type];
+  return match && bill.type.startsWith(match.billType) && !REPLACED.test(text) ? match : null;
+}
+
+export const withBaseText = (
+  { passedBy, changedBy }: { passedBy: string; changedBy: string },
+  base: string,
+  changes: string,
+) =>
+  `THE BILL AS THE ${passedBy.toUpperCase()} PASSED IT:\n${base}\n\n` +
+  `THE ${changedBy.toUpperCase()}'S CHANGES TO THAT BILL:\n${changes}`;
 
 export const editsUnseenWording = (text: string) =>
   !REPLACED.test(text) && text.length < 5000 && /by (striking|inserting)|strike .{1,200} and insert/i.test(text);
