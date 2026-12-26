@@ -1,16 +1,14 @@
 import Link from "next/link";
-import { getMeta, listVotes } from "../lib/db.ts";
-import { explainVote } from "../lib/explain.ts";
-import { OFFICIAL_SOURCE } from "../lib/summary-text.ts";
-import { formatDate, PartyTable, SourceLink, Tally } from "./parts.tsx";
+import { PAGE_SIZE } from "../lib/pagination.ts";
+import { reader } from "../lib/roll-call-reader.ts";
+import { RollCallList } from "./roll-call-list.tsx";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   const sort = (await searchParams).sort === "contested" ? "contested" : "recent";
-  const votes = await listVotes(sort);
-  const updated = await getMeta("last_refresh");
-  const failed = await getMeta("last_error");
+  const first = await reader().list(sort, PAGE_SIZE);
+  const { updated, failed } = await reader().status();
 
   return (
     <>
@@ -28,33 +26,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
       {failed && (
         <p className="notice">The latest update was incomplete, so some votes may be missing.</p>
       )}
-      {votes.map((vote) => (
-        <article key={vote.id}>
-          <p className="muted">
-            {formatDate(vote.votedAt)} · Roll call {vote.roll} · {vote.legisNum}
-          </p>
-          <h2>
-            <Link href={`/votes/${vote.id}`}>{vote.title}</Link>
-          </h2>
-          {vote.summary ? (
-            <p>
-              <span className="badge">
-                {vote.summary.generatedBy === OFFICIAL_SOURCE ? "Official summary" : "AI summary"}
-              </span>
-              {vote.status === "provisional" && <span className="badge warn">Provisional</span>} {vote.summary.short}
-            </p>
-          ) : (
-            <p className="muted">{vote.status === "pending" ? "Summary pending. " : ""}{vote.note}</p>
-          )}
-          {vote.summary && vote.note && <p className="notice">{vote.note}</p>}
-          <p>
-            <strong>This vote:</strong> {explainVote(vote)}
-          </p>
-          <Tally vote={vote} />
-          <PartyTable vote={vote} />
-          <SourceLink vote={vote} />
-        </article>
-      ))}
+      <RollCallList key={sort} sort={sort} first={first} />
     </>
   );
 }

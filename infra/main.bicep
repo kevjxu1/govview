@@ -183,7 +183,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
         {
           name: 'govview'
           image: image
-          resources: { cpu: json('0.5'), memory: '1Gi' }
+          // Azure pairs 2 GB of memory with 1 vCPU. The app's cache may use up to 1 GB of it.
+          resources: { cpu: json('1.0'), memory: '2Gi' }
           env: [
             { name: 'PGHOST', value: postgres.properties.fullyQualifiedDomainName }
             { name: 'PGDATABASE', value: databaseName }

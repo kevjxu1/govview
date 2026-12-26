@@ -24,3 +24,9 @@ Run `npm test` and `npm run typecheck` to check changes.
 | `infra` | Azure resources and [deployment steps](infra/README.md) |
 
 Built with TypeScript and Next.js. Data is stored in PostgreSQL in production and in a local SQLite file otherwise.
+
+## Serving pages
+
+Web pages read through `RollCallReader`, which answers from a cache in the server's memory or loads from the database. Entries expire after one minute, and the least recently used go first beyond `CACHE_MAX_MB` (default 1024). The refresh job reads the database directly.
+
+The list is paged: `GET /api/roll-calls?sort=recent|contested&limit=20&cursor=...` returns `items` and `nextCursor`. `limit` is at most 200. Pass `nextCursor` back to get the following page.

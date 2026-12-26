@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getVote } from "../../../lib/db.ts";
 import { explainVote } from "../../../lib/explain.ts";
 import type { Choice } from "../../../lib/house.ts";
+import { reader } from "../../../lib/roll-call-reader.ts";
 import { OFFICIAL_SOURCE } from "../../../lib/summary-text.ts";
 import { formatDate, PartyTable, SourceLink, Tally } from "../../parts.tsx";
 
@@ -16,7 +16,7 @@ const GROUPS: [Choice, string][] = [
 ];
 
 export default async function VotePage({ params }: { params: Promise<{ id: string }> }) {
-  const found = await getVote((await params).id);
+  const found = await reader().detail((await params).id);
   if (!found) notFound();
   const { vote, members } = found;
   const { summary } = vote;

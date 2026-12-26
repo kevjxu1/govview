@@ -70,6 +70,16 @@ nav a[aria-current="page"] {
   color: var(--card);
 }
 
+button {
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+
 article,
 section {
   margin: 1rem 0;

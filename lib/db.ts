@@ -1,6 +1,9 @@
 import type { Database, Query } from "./connection.ts";
 import { database } from "./connection.ts";
 import type { Member, PartyTotal, Vote } from "./house.ts";
+import { encodeCursor } from "./pagination.ts";
+import type { Cursor, Sort } from "./pagination.ts";
+import { CLOSENESS } from "./schema.ts";
 import { parseSummary } from "./summary-text.ts";
 import type { ParsedSummary } from "./summary-text.ts";
 
@@ -18,8 +21,30 @@ export type StoredSummary = ParsedSummary & { generatedBy: string };
 
 export type StoredVote = Omit<Vote, "members"> & SummaryState & { summary: StoredSummary | null };
 
-/** What the front page gets: everything except the description, which only a vote's own page reads. */
 export type ListedVote = Omit<StoredVote, "description">;
+
+/** What one entry in the front page list shows. */
+export type RollCallCard = Pick<
+  StoredVote,
+  | "id"
+  | "roll"
+  | "votedAt"
+  | "legisNum"
+  | "title"
+  | "question"
+  | "voteType"
+  | "result"
+  | "isAmendment"
+  | "yes"
+  | "no"
+  | "status"
+  | "note"
+  | "sourceUrl"
+  | "versionLabel"
+  | "parties"
+> & { summary: { short: string; generatedBy: string } | null };
+
+export type Page = { items: RollCallCard[]; nextCursor: string | null };
 
 const query: Query = async (sql, params) => (await database()).query(sql, params);
 const transaction: Database["transaction"] = async (work) => (await database()).transaction(work);
@@ -127,16 +152,55 @@ function partiesByRollCall(rows: any[]): Map<string, PartyTotal[]> {
   return grouped;
 }
 
-export async function listVotes(sort: "recent" | "contested" = "recent"): Promise<ListedVote[]> {
-  const parties = partiesByRollCall(await query(`${PARTIES} ${PARTY_ORDER}`));
-  const rows = await query(`SELECT ${COLUMNS} ${FROM} ORDER BY v.voted_at DESC, v.roll DESC`);
-  const votes = rows.map((row) => toListedVote(row, parties.get(row.id) ?? []));
-  // Stable sort: votes with equal margins stay newest first.
-  return sort === "contested" ? votes.sort((a, b) => margin(a) - margin(b)) : votes;
-}
+const CARD_COLUMNS = `
+  v.id, v.roll, v.voted_at AS "votedAt", v.legis_num AS "legisNum", v.title, v.question,
+  v.vote_type AS "voteType", v.result, v.is_amendment AS "isAmendment", v.yes_count AS "yes", v.no_count AS "no",
+  v.status, v.note, v.source_url AS "sourceUrl", v.version_label AS "versionLabel",
+  s.content, s.generated_by AS "generatedBy"`;
 
-/** Gap between yes and no as a share of votes cast. Smaller means more contested. */
-export const margin = (vote: { yes: number; no: number }) => Math.abs(vote.yes - vote.no) / (vote.yes + vote.no);
+/** One page of the list, newest or most contested first, starting after the cursor. */
+export async function listPage(sort: Sort, limit: number, after?: Cursor): Promise<Page> {
+  const params: unknown[] = [];
+  let where = "";
+  if (after) {
+    const older = "(v.voted_at, v.roll) < (?, ?)";
+    const position = [after.votedAt, Number(after.id.split("-").pop())];
+    if (sort === "recent") {
+      where = `WHERE ${older}`;
+      params.push(...position);
+    } else {
+      where = `WHERE ${CLOSENESS} > ? OR (${CLOSENESS} = ? AND ${older})`;
+      params.push(after.closeness, after.closeness, ...position);
+    }
+  }
+  const newest = "v.voted_at DESC, v.roll DESC";
+  const order = sort === "recent" ? newest : `${CLOSENESS}, ${newest}`;
+  // One extra row shows whether another page follows.
+  const rows = await query(
+    `SELECT ${CARD_COLUMNS}, ${CLOSENESS} AS "closeness" ${FROM} ${where} ORDER BY ${order} LIMIT ?`,
+    [...params, limit + 1],
+  );
+  const shown = rows.slice(0, limit);
+  if (!shown.length) return { items: [], nextCursor: null };
+
+  const ids = shown.map((row) => row.id);
+  const parties = partiesByRollCall(
+    await query(`${PARTIES} WHERE roll_call_id IN (${ids.map(() => "?")}) ${PARTY_ORDER}`, ids),
+  );
+  const last = shown[shown.length - 1];
+  return {
+    items: shown.map(({ content, generatedBy, isAmendment, closeness, ...row }) => ({
+      ...(row as Omit<RollCallCard, "isAmendment" | "parties" | "summary">),
+      isAmendment: Boolean(isAmendment),
+      parties: parties.get(row.id) ?? [],
+      summary: content ? { short: parseSummary(content).short, generatedBy } : null,
+    })),
+    nextCursor:
+      rows.length > limit
+        ? encodeCursor(sort, { votedAt: last.votedAt, id: last.id, closeness: Number(last.closeness) })
+        : null,
+  };
+}
 
 export async function getVote(id: string): Promise<{ vote: StoredVote; members: Member[] } | null> {
   const [row] = await query(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`, [id]);

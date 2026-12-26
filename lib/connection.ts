@@ -91,7 +91,12 @@ async function openPostgres(): Promise<Database> {
     await transaction(async (query) => {
       // Stops two copies of the app creating the tables at the same moment.
       await query("SELECT pg_advisory_xact_lock(1)");
-      for (const statement of POSTGRES_SCHEMA.split(";").filter((s) => s.trim())) await query(statement);
+      for (const statement of POSTGRES_SCHEMA.split(";").filter((s) => s.trim())) {
+        // Unlike tables, "CREATE INDEX IF NOT EXISTS" fails for anyone but the table's owner, so check first.
+        const index = statement.match(/CREATE INDEX IF NOT EXISTS (\w+)/)?.[1];
+        if (index && (await query("SELECT to_regclass(?) AS found", [index]))[0].found) continue;
+        await query(statement);
+      }
     });
   } catch (error) {
     await pool.end();

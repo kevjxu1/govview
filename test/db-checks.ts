@@ -1,7 +1,7 @@
 /** Saving and reading, shared by the SQLite and PostgreSQL tests. */
 import assert from "node:assert/strict";
 import { database } from "../lib/connection.ts";
-import { advanceFetchState, getFetchState, getVote, listVotes, saveSummary, saveVote } from "../lib/db.ts";
+import { advanceFetchState, getFetchState, getVote, listPage, saveSummary, saveVote } from "../lib/db.ts";
 import type { Vote } from "../lib/house.ts";
 
 export const fields = {
@@ -48,7 +48,8 @@ export async function checkSavingAndReading(): Promise<void> {
   });
   assert.deepEqual(saved.members, members);
   assert.equal(await getVote("missing"), null);
-  assert.ok((await listVotes()).every((vote) => !("description" in vote)), "the front page must not read descriptions");
+  const { items } = await listPage("recent", 10);
+  assert.ok(items.every((item) => !("description" in item)), "the front page must not read descriptions");
 
   await saveSummary("s", { content: "First", sourceUrl: null, generatedBy: "model" });
   await saveSummary("s", { content: "Second", sourceUrl: null, generatedBy: "model" });

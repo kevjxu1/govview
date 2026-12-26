@@ -3,6 +3,9 @@ import { formatSummary, OFFICIAL_SOURCE } from "./summary-text.ts";
 
 export const PARTIAL_NOTE = "This text is very long. The summary covers only the first part.";
 
+/** Gap between yes and no as billionths of the votes cast. Smaller means more contested. */
+export const CLOSENESS = "(ABS(yes_count - no_count) * CAST(1000000000 AS BIGINT) / (yes_count + no_count))";
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS roll_calls (
     id TEXT PRIMARY KEY, chamber TEXT NOT NULL, year INTEGER NOT NULL, congress INTEGER NOT NULL,
@@ -28,6 +31,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS fetch_state (
     chamber TEXT PRIMARY KEY, year INTEGER NOT NULL, roll INTEGER NOT NULL, updated_at DATETIME NOT NULL
   );
+  CREATE INDEX IF NOT EXISTS roll_calls_recent ON roll_calls (voted_at DESC, roll DESC);
+  CREATE INDEX IF NOT EXISTS roll_calls_contested ON roll_calls (${CLOSENESS}, voted_at DESC, roll DESC);
 `;
 
 // PostgreSQL has no DATETIME type. New databases there need only the current tables, never conversion.

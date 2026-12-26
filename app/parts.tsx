@@ -1,4 +1,4 @@
-import type { ListedVote } from "../lib/db.ts";
+import type { RollCallCard } from "../lib/db.ts";
 import { needsTwoThirds } from "../lib/explain.ts";
 
 export const formatDate = (value: string) =>
@@ -9,7 +9,7 @@ export const formatDate = (value: string) =>
     year: "numeric",
   });
 
-export function Tally({ vote }: { vote: ListedVote }) {
+export function Tally({ vote }: { vote: RollCallCard }) {
   return (
     <div className="tally">
       <span className="yes">Yea {vote.yes}</span>
@@ -20,7 +20,7 @@ export function Tally({ vote }: { vote: ListedVote }) {
   );
 }
 
-export function PartyTable({ vote }: { vote: ListedVote }) {
+export function PartyTable({ vote }: { vote: RollCallCard }) {
   return (
     <table>
       <thead>
@@ -49,7 +49,7 @@ export function PartyTable({ vote }: { vote: ListedVote }) {
   );
 }
 
-export function SourceLink({ vote }: { vote: ListedVote }) {
+export function SourceLink({ vote }: { vote: RollCallCard }) {
   if (!vote.sourceUrl) return null;
   return (
     <a href={vote.sourceUrl} target="_blank" rel="noreferrer">
