@@ -23,12 +23,15 @@ export function db(): DatabaseSync {
   const file = process.env.GOVVIEW_DB ?? path.join(process.cwd(), "data", "govview.db");
   mkdirSync(path.dirname(file), { recursive: true });
   database = new DatabaseSync(file);
+  database.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+  // Databases made before the table was renamed keep their rows and summaries.
+  const has = (sql: string) => Boolean(database!.prepare(sql).get());
+  if (has("SELECT 1 FROM sqlite_master WHERE name = 'votes'")) database.exec("ALTER TABLE votes RENAME TO roll_calls");
   database.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
-    CREATE TABLE IF NOT EXISTS votes (
+    CREATE TABLE IF NOT EXISTS roll_calls (
       id TEXT PRIMARY KEY, chamber TEXT NOT NULL, voted_at TEXT NOT NULL, data TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT
+      status TEXT NOT NULL DEFAULT 'pending', note TEXT, summary_key TEXT, source_url TEXT, version_label TEXT,
+      description TEXT
     );
     CREATE TABLE IF NOT EXISTS choices (
       vote_id TEXT NOT NULL, member_id TEXT NOT NULL, name TEXT NOT NULL, party TEXT NOT NULL,
@@ -37,20 +40,24 @@ export function db(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS summaries (key TEXT PRIMARY KEY, content TEXT NOT NULL, partial INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
+  if (!has("SELECT 1 FROM pragma_table_info('roll_calls') WHERE name = 'description'")) {
+    database.exec("ALTER TABLE roll_calls ADD COLUMN description TEXT");
+  }
   return database;
 }
 
 export function saveVote(vote: Vote): void {
-  const { members, ...data } = vote;
+  const { members, description, ...data } = vote;
   const connection = db();
   connection.exec("BEGIN IMMEDIATE");
   try {
     connection
       .prepare(
-        `INSERT INTO votes (id, chamber, voted_at, data) VALUES (?, 'house', ?, ?)
-         ON CONFLICT (id) DO UPDATE SET voted_at = excluded.voted_at, data = excluded.data`,
+        `INSERT INTO roll_calls (id, chamber, voted_at, data, description) VALUES (?, 'house', ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET
+           voted_at = excluded.voted_at, data = excluded.data, description = excluded.description`,
       )
-      .run(vote.id, vote.votedAt, JSON.stringify(data));
+      .run(vote.id, vote.votedAt, JSON.stringify(data), description);
     connection.prepare("DELETE FROM choices WHERE vote_id = ?").run(vote.id);
     const insert = connection.prepare("INSERT INTO choices VALUES (?, ?, ?, ?, ?, ?)");
     for (const m of members) insert.run(vote.id, m.id, m.name, m.party, m.state, m.choice);
@@ -63,7 +70,7 @@ export function saveVote(vote: Vote): void {
 
 export function setSummaryState(voteId: string, state: SummaryState): void {
   db()
-    .prepare("UPDATE votes SET status = ?, note = ?, summary_key = ?, source_url = ?, version_label = ? WHERE id = ?")
+    .prepare("UPDATE roll_calls SET status = ?, note = ?, summary_key = ?, source_url = ?, version_label = ? WHERE id = ?")
     .run(state.status, state.note, state.key, state.sourceUrl, state.versionLabel, voteId);
 }
 
@@ -76,11 +83,12 @@ export function saveSummary(key: string, summary: Summary, partial: boolean): vo
   db().prepare("INSERT OR REPLACE INTO summaries VALUES (?, ?, ?)").run(key, JSON.stringify(summary), Number(partial));
 }
 
-const SELECT_VOTES = `SELECT v.*, s.content, s.partial FROM votes v LEFT JOIN summaries s ON s.key = v.summary_key`;
+const SELECT_VOTES = `SELECT v.*, s.content, s.partial FROM roll_calls v LEFT JOIN summaries s ON s.key = v.summary_key`;
 
 function toStoredVote(row: any): StoredVote {
   return {
-    ...(JSON.parse(row.data) as Omit<Vote, "members"> & { parties: PartyTotal[] }),
+    ...(JSON.parse(row.data) as Omit<Vote, "members" | "description"> & { parties: PartyTotal[] }),
+    description: row.description,
     status: row.status,
     note: row.note,
     key: row.summary_key,

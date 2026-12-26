@@ -15,6 +15,8 @@ export type Vote = {
   votedAt: string;
   legisNum: string;
   title: string;
+  /** The vote file's `vote-desc`, unchanged. Empty when the file leaves it blank. */
+  description: string | null;
   question: string;
   voteType: string;
   result: string;
@@ -71,6 +73,7 @@ export function parseVote(xml: string, year: number): Vote | null {
     votedAt: isoDate(meta["action-date"], meta["action-time"]?.["time-etz"]),
     legisNum: meta["legis-num"] ?? "",
     title: meta["vote-desc"] || meta["amendment-author"] || meta["vote-question"],
+    description: meta["vote-desc"] ?? null,
     question: meta["vote-question"],
     voteType: meta["vote-type"],
     result: meta["vote-result"],
