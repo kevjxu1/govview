@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { db, getVote, saveVote } from "../lib/db.ts";
+import { db, getVote, listVotes, saveVote } from "../lib/db.ts";
 import type { Vote } from "../lib/house.ts";
 
 test("renames an older votes table, keeps its rows and stores the description", () => {
@@ -23,6 +23,7 @@ test("renames an older votes table, keeps its rows and stores the description", 
   assert.equal(getVote("old")!.vote.description, null);
   saveVote({ id: "new", votedAt: "2026-01-02T00:00", description: "Protect & Serve Act", members: [] } as unknown as Vote);
   assert.equal(getVote("new")!.vote.description, "Protect & Serve Act");
+  assert.ok(listVotes().every((vote) => !("description" in vote)), "the front page list must not read descriptions");
   assert.equal(db().prepare("SELECT COUNT(*) AS n FROM roll_calls").get()!.n, 2);
   db().close();
 });

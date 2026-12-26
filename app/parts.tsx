@@ -1,4 +1,4 @@
-import type { StoredVote } from "../lib/db.ts";
+import type { ListedVote } from "../lib/db.ts";
 import { needsTwoThirds } from "../lib/explain.ts";
 
 export const formatDate = (value: string) =>
@@ -9,7 +9,7 @@ export const formatDate = (value: string) =>
     year: "numeric",
   });
 
-export function Tally({ vote }: { vote: StoredVote }) {
+export function Tally({ vote }: { vote: ListedVote }) {
   return (
     <div className="tally">
       <span className="yes">Yea {vote.yes}</span>
@@ -20,7 +20,7 @@ export function Tally({ vote }: { vote: StoredVote }) {
   );
 }
 
-export function PartyTable({ vote }: { vote: StoredVote }) {
+export function PartyTable({ vote }: { vote: ListedVote }) {
   return (
     <table>
       <thead>
@@ -49,7 +49,7 @@ export function PartyTable({ vote }: { vote: StoredVote }) {
   );
 }
 
-export function SourceLink({ vote }: { vote: StoredVote }) {
+export function SourceLink({ vote }: { vote: ListedVote }) {
   if (!vote.sourceUrl) return null;
   return (
     <a href={vote.sourceUrl} target="_blank" rel="noreferrer">

@@ -16,6 +16,9 @@ export type SummaryState = {
 
 export type StoredVote = Omit<Vote, "members"> & SummaryState & { summary: Summary | null; partial: boolean };
 
+/** What the front page gets: everything except the description, which only a vote's own page reads. */
+export type ListedVote = Omit<StoredVote, "description">;
+
 let database: DatabaseSync | undefined;
 
 export function db(): DatabaseSync {
@@ -83,12 +86,12 @@ export function saveSummary(key: string, summary: Summary, partial: boolean): vo
   db().prepare("INSERT OR REPLACE INTO summaries VALUES (?, ?, ?)").run(key, JSON.stringify(summary), Number(partial));
 }
 
-const SELECT_VOTES = `SELECT v.*, s.content, s.partial FROM roll_calls v LEFT JOIN summaries s ON s.key = v.summary_key`;
+const COLUMNS = `v.data, v.status, v.note, v.summary_key, v.source_url, v.version_label, s.content, s.partial`;
+const FROM = `FROM roll_calls v LEFT JOIN summaries s ON s.key = v.summary_key`;
 
-function toStoredVote(row: any): StoredVote {
+function toListedVote(row: any): ListedVote {
   return {
     ...(JSON.parse(row.data) as Omit<Vote, "members" | "description"> & { parties: PartyTotal[] }),
-    description: row.description,
     status: row.status,
     note: row.note,
     key: row.summary_key,
@@ -99,11 +102,11 @@ function toStoredVote(row: any): StoredVote {
   };
 }
 
-export function listVotes(sort: "recent" | "contested" = "recent"): StoredVote[] {
+export function listVotes(sort: "recent" | "contested" = "recent"): ListedVote[] {
   const votes = db()
-    .prepare(`${SELECT_VOTES} ORDER BY v.voted_at DESC`)
+    .prepare(`SELECT ${COLUMNS} ${FROM} ORDER BY v.voted_at DESC`)
     .all()
-    .map(toStoredVote);
+    .map(toListedVote);
   // Stable sort: votes with equal margins stay newest first.
   return sort === "contested" ? votes.sort((a, b) => margin(a) - margin(b)) : votes;
 }
@@ -112,12 +115,12 @@ export function listVotes(sort: "recent" | "contested" = "recent"): StoredVote[]
 export const margin = (vote: { yes: number; no: number }) => Math.abs(vote.yes - vote.no) / (vote.yes + vote.no);
 
 export function getVote(id: string): { vote: StoredVote; members: Member[] } | null {
-  const row = db().prepare(`${SELECT_VOTES} WHERE v.id = ?`).get(id);
+  const row = db().prepare(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`).get(id);
   if (!row) return null;
   const members = db()
     .prepare("SELECT member_id AS id, name, party, state, choice FROM choices WHERE vote_id = ? ORDER BY name, state")
     .all(id) as unknown as Member[];
-  return { vote: toStoredVote(row), members };
+  return { vote: { ...toListedVote(row), description: row.description as string | null }, members };
 }
 
 export function getMeta(key: string): string | null {
