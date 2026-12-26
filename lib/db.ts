@@ -158,7 +158,7 @@ const CARD_COLUMNS = `
   v.status, v.note, v.source_url AS "sourceUrl", v.version_label AS "versionLabel",
   s.content, s.generated_by AS "generatedBy"`;
 
-/** One page of the list, newest or most contested first, starting after the cursor. */
+/** One page of the list, newest, most contested or least contested first, starting after the cursor. */
 export async function listPage(sort: Sort, limit: number, after?: Cursor): Promise<Page> {
   const params: unknown[] = [];
   let where = "";
@@ -169,12 +169,14 @@ export async function listPage(sort: Sort, limit: number, after?: Cursor): Promi
       where = `WHERE ${older}`;
       params.push(...position);
     } else {
-      where = `WHERE ${CLOSENESS} > ? OR (${CLOSENESS} = ? AND ${older})`;
+      const beyond = sort === "contested" ? ">" : "<";
+      where = `WHERE ${CLOSENESS} ${beyond} ? OR (${CLOSENESS} = ? AND ${older})`;
       params.push(after.closeness, after.closeness, ...position);
     }
   }
   const newest = "v.voted_at DESC, v.roll DESC";
-  const order = sort === "recent" ? newest : `${CLOSENESS}, ${newest}`;
+  const byCloseness = sort === "contested" ? CLOSENESS : `${CLOSENESS} DESC`;
+  const order = sort === "recent" ? newest : `${byCloseness}, ${newest}`;
   // One extra row shows whether another page follows.
   const rows = await query(
     `SELECT ${CARD_COLUMNS}, ${CLOSENESS} AS "closeness" ${FROM} ${where} ORDER BY ${order} LIMIT ?`,

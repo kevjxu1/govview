@@ -33,6 +33,7 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS roll_calls_recent ON roll_calls (voted_at DESC, roll DESC);
   CREATE INDEX IF NOT EXISTS roll_calls_contested ON roll_calls (${CLOSENESS}, voted_at DESC, roll DESC);
+  CREATE INDEX IF NOT EXISTS roll_calls_least_contested ON roll_calls (${CLOSENESS} DESC, voted_at DESC, roll DESC);
 `;
 
 // PostgreSQL has no DATETIME type. New databases there need only the current tables, never conversion.

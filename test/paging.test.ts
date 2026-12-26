@@ -35,6 +35,8 @@ const vote = (roll: number, votedAt: string, yes: number, no: number): Vote => (
 });
 
 before(async () => {
+  // Same minute and closeness as 98, so only the roll number orders them.
+  await saveVote(vote(97, "2026-03-01T10:00", 100, 300));
   await saveVote(vote(98, "2026-03-01T10:00", 300, 100));
   // Two at the same minute, on either side of a change in the number of digits.
   await saveVote(vote(99, "2026-03-02T10:00", 201, 200));
@@ -56,11 +58,17 @@ async function walk(sort: Sort, limit: number): Promise<number[]> {
 }
 
 test("pages through newest first without repeats or gaps", async () => {
-  for (const limit of [1, 2, 5, 20]) assert.deepEqual(await walk("recent", limit), [102, 101, 100, 99, 98]);
+  for (const limit of [1, 2, 5, 20]) assert.deepEqual(await walk("recent", limit), [102, 101, 100, 99, 98, 97]);
 });
 
 test("pages through most contested, with equally close votes newest first", async () => {
-  for (const limit of [1, 2, 5]) assert.deepEqual(await walk("contested", limit), [99, 101, 102, 100, 98]);
+  for (const limit of [1, 2, 5]) assert.deepEqual(await walk("contested", limit), [99, 101, 102, 100, 98, 97]);
+});
+
+test("pages through least contested, with equally wide votes newest first", async () => {
+  for (const limit of [1, 2, 3, 4, 6, 20]) {
+    assert.deepEqual(await walk("least-contested", limit), [102, 100, 98, 97, 101, 99], `limit ${limit}`);
+  }
 });
 
 test("a roll call added between pages does not shift the next page", async () => {
@@ -77,7 +85,11 @@ test("limits are capped at 200 and cursors only work for the sort they came from
   for (const bad of ["0", "-1", "1.5", "ten", ""]) assert.equal(parseLimit(bad), null, bad);
   const cursor = encodeCursor("recent", { votedAt: "2026-03-02T10:00", id: "2026-house-99" });
   assert.deepEqual(decodeCursor("recent", cursor), { votedAt: "2026-03-02T10:00", id: "2026-house-99" });
-  assert.equal(decodeCursor("contested", cursor), null);
+  const sorts: Sort[] = ["recent", "contested", "least-contested"];
+  for (const from of sorts) {
+    const made = encodeCursor(from, { votedAt: "2026-03-02T10:00", id: "2026-house-99", closeness: 5 });
+    for (const to of sorts) assert.equal(decodeCursor(to, made) !== null, from === to, `${from} to ${to}`);
+  }
   for (const bad of ["", "nonsense", btoa('["recent","x","y"]'), "a".repeat(500)]) {
     assert.equal(decodeCursor("recent", bad), null);
   }
@@ -92,5 +104,10 @@ test("the API returns a page and its cursor, and rejects bad requests", async ()
   assert.equal((await (await get("limit=9999")).json()).nextCursor, null);
   for (const bad of ["limit=0", "sort=oldest", "cursor=nonsense", `sort=contested&cursor=${first.nextCursor}`]) {
     assert.equal((await get(bad)).status, 400, bad);
+  }
+  const least = await (await get("sort=least-contested&limit=2")).json();
+  assert.equal((await get(`sort=least-contested&limit=2&cursor=${least.nextCursor}`)).status, 200);
+  for (const other of ["recent", "contested"]) {
+    assert.equal((await get(`sort=${other}&cursor=${least.nextCursor}`)).status, 400, other);
   }
 });

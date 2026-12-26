@@ -1,6 +1,6 @@
 /** Page sizes and the cursor that marks where the next page starts. Used by the server and the browser. */
 
-export type Sort = "recent" | "contested";
+export type Sort = "recent" | "contested" | "least-contested";
 
 /** The last item of a page: its timestamp and id, plus its closeness when sorting by that. */
 export type Cursor = { votedAt: string; id: string; closeness?: number };
@@ -10,7 +10,7 @@ export const MAX_LIMIT = 200;
 
 export function parseSort(value: string | null): Sort | null {
   if (value === null || value === "recent") return "recent";
-  return value === "contested" ? "contested" : null;
+  return value === "contested" || value === "least-contested" ? value : null;
 }
 
 /** Returns null for anything that is not a positive whole number. Larger requests are cut to the maximum. */
@@ -21,7 +21,7 @@ export function parseLimit(value: string | null): number | null {
 }
 
 export function encodeCursor(sort: Sort, { votedAt, id, closeness }: Cursor): string {
-  const fields = sort === "contested" ? [sort, votedAt, id, closeness] : [sort, votedAt, id];
+  const fields = sort === "recent" ? [sort, votedAt, id] : [sort, votedAt, id, closeness];
   return btoa(JSON.stringify(fields)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 

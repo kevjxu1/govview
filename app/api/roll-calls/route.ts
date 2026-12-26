@@ -3,7 +3,7 @@ import { reader } from "../../../lib/roll-call-reader.ts";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/roll-calls?sort=recent|contested&limit=20&cursor=... */
+/** GET /api/roll-calls?sort=recent|contested|least-contested&limit=20&cursor=... */
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const sort = parseSort(params.get("sort"));
