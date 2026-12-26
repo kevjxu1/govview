@@ -1,8 +1,6 @@
-import { mkdirSync } from "node:fs";
-import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { Database, Query } from "./connection.ts";
+import { database } from "./connection.ts";
 import type { Member, PartyTotal, Vote } from "./house.ts";
-import { migrate } from "./schema.ts";
 import { parseSummary } from "./summary-text.ts";
 import type { ParsedSummary } from "./summary-text.ts";
 
@@ -23,19 +21,16 @@ export type StoredVote = Omit<Vote, "members"> & SummaryState & { summary: Store
 /** What the front page gets: everything except the description, which only a vote's own page reads. */
 export type ListedVote = Omit<StoredVote, "description">;
 
-let database: DatabaseSync | undefined;
+const query: Query = async (sql, params) => (await database()).query(sql, params);
+const transaction: Database["transaction"] = async (work) => (await database()).transaction(work);
 
-export function db(): DatabaseSync {
-  if (database) return database;
-  const file = process.env.GOVVIEW_DB ?? path.join(process.cwd(), "data", "govview.db");
-  mkdirSync(path.dirname(file), { recursive: true });
-  const opened = new DatabaseSync(file, { enableForeignKeyConstraints: true });
-  opened.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
-  migrate(opened);
-  return (database = opened);
+async function insertRows(run: Query, table: string, rows: unknown[][]): Promise<void> {
+  if (!rows.length) return;
+  const row = `(${rows[0].map(() => "?")})`;
+  await run(`INSERT INTO ${table} VALUES ${rows.map(() => row)}`, rows.flat());
 }
 
-export function saveVote(vote: Vote): void {
+export async function saveVote(vote: Vote): Promise<void> {
   const columns = {
     id: vote.id,
     chamber: "house",
@@ -57,62 +52,63 @@ export function saveVote(vote: Vote): void {
   };
   const names = Object.keys(columns);
   const updates = names.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`);
-  const connection = db();
-  connection.exec("BEGIN IMMEDIATE");
-  try {
-    connection
-      .prepare(
-        `INSERT INTO roll_calls (${names}) VALUES (${names.map(() => "?")}) ON CONFLICT (id) DO UPDATE SET ${updates}`,
-      )
-      .run(...Object.values(columns));
-
-    connection.prepare("DELETE FROM party_votes WHERE roll_call_id = ?").run(vote.id);
-    const addParty = connection.prepare("INSERT INTO party_votes VALUES (?, ?, ?, ?, ?, ?)");
-    for (const p of vote.parties) addParty.run(vote.id, p.party, p.yes, p.no, p.present, p.notVoting);
-
-    connection.prepare("DELETE FROM member_votes WHERE roll_call_id = ?").run(vote.id);
-    const addMember = connection.prepare("INSERT INTO member_votes VALUES (?, ?, ?, ?, ?, ?)");
-    for (const m of vote.members) addMember.run(vote.id, m.id, m.name, m.party, m.state, m.choice);
-    connection.exec("COMMIT");
-  } catch (error) {
-    connection.exec("ROLLBACK");
-    throw error;
-  }
+  await transaction(async (run) => {
+    await run(
+      `INSERT INTO roll_calls (${names}) VALUES (${names.map(() => "?")}) ON CONFLICT (id) DO UPDATE SET ${updates}`,
+      Object.values(columns),
+    );
+    await run("DELETE FROM party_votes WHERE roll_call_id = ?", [vote.id]);
+    await insertRows(
+      run,
+      "party_votes",
+      vote.parties.map((p) => [vote.id, p.party, p.yes, p.no, p.present, p.notVoting]),
+    );
+    await run("DELETE FROM member_votes WHERE roll_call_id = ?", [vote.id]);
+    await insertRows(
+      run,
+      "member_votes",
+      vote.members.map((m) => [vote.id, m.id, m.name, m.party, m.state, m.choice]),
+    );
+  });
 }
 
-export function setSummaryState(voteId: string, state: SummaryState): void {
-  db()
-    .prepare("UPDATE roll_calls SET status = ?, note = ?, summary_key = ?, source_url = ?, version_label = ? WHERE id = ?")
-    .run(state.status, state.note, state.key, state.sourceUrl, state.versionLabel, voteId);
+export async function setSummaryState(voteId: string, state: SummaryState): Promise<void> {
+  await query(
+    "UPDATE roll_calls SET status = ?, note = ?, summary_key = ?, source_url = ?, version_label = ? WHERE id = ?",
+    [state.status, state.note, state.key, state.sourceUrl, state.versionLabel, voteId],
+  );
 }
 
-export function getSummary(key: string): { content: string; generatedBy: string } | null {
-  const row = db().prepare("SELECT content, generated_by AS generatedBy FROM summaries WHERE key = ?").get(key);
-  return (row as { content: string; generatedBy: string } | undefined) ?? null;
+export async function getSummary(key: string): Promise<{ content: string; generatedBy: string } | null> {
+  const [row] = await query(`SELECT content, generated_by AS "generatedBy" FROM summaries WHERE key = ?`, [key]);
+  return row ?? null;
 }
 
-export function saveSummary(
+export async function saveSummary(
   key: string,
   summary: { content: string; sourceUrl: string | null; generatedBy: string },
-): void {
-  db()
-    .prepare(
-      `INSERT OR REPLACE INTO summaries (key, content, source_url, generated_at, generated_by)
-       VALUES (?, ?, ?, ?, ?)`,
-    )
-    .run(key, summary.content, summary.sourceUrl, new Date().toISOString(), summary.generatedBy);
+): Promise<void> {
+  await query(
+    `INSERT INTO summaries (key, content, source_url, generated_at, generated_by) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET content = excluded.content, source_url = excluded.source_url,
+       generated_at = excluded.generated_at, generated_by = excluded.generated_by`,
+    [key, summary.content, summary.sourceUrl, new Date().toISOString(), summary.generatedBy],
+  );
 }
 
+// Aliases are quoted because PostgreSQL would otherwise turn them into lower case.
 const COLUMNS = `
-  v.id, v.year, v.congress, v.roll, v.voted_at AS votedAt, v.legis_num AS legisNum, v.title, v.question,
-  v.vote_type AS voteType, v.result, v.is_amendment AS isAmendment, v.yes_count AS yes, v.no_count AS "no",
-  v.present_count AS present, v.not_voting_count AS notVoting, v.status, v.note, v.summary_key AS "key",
-  v.source_url AS sourceUrl, v.version_label AS versionLabel, s.content, s.generated_by AS generatedBy`;
+  v.id, v.year, v.congress, v.roll, v.voted_at AS "votedAt", v.legis_num AS "legisNum", v.title, v.question,
+  v.vote_type AS "voteType", v.result, v.is_amendment AS "isAmendment", v.yes_count AS "yes", v.no_count AS "no",
+  v.present_count AS "present", v.not_voting_count AS "notVoting", v.status, v.note, v.summary_key AS "key",
+  v.source_url AS "sourceUrl", v.version_label AS "versionLabel", s.content, s.generated_by AS "generatedBy"`;
 const FROM = `FROM roll_calls v LEFT JOIN summaries s ON s.key = v.summary_key`;
 const PARTIES = `
-  SELECT roll_call_id, party, yes_count AS yes, no_count AS "no", present_count AS present,
-    not_voting_count AS notVoting
+  SELECT roll_call_id, party, yes_count AS "yes", no_count AS "no", present_count AS "present",
+    not_voting_count AS "notVoting"
   FROM party_votes`;
+// The order the Clerk's vote files use.
+const PARTY_ORDER = `ORDER BY CASE party WHEN 'Republican' THEN 0 WHEN 'Democratic' THEN 1 ELSE 2 END, party`;
 
 function toListedVote({ content, generatedBy, isAmendment, ...row }: any, parties: PartyTotal[]): ListedVote {
   return {
@@ -123,7 +119,6 @@ function toListedVote({ content, generatedBy, isAmendment, ...row }: any, partie
   };
 }
 
-/** Party totals in the order the vote file lists them, grouped by roll call. */
 function partiesByRollCall(rows: any[]): Map<string, PartyTotal[]> {
   const grouped = new Map<string, PartyTotal[]>();
   for (const { roll_call_id, ...party } of rows) {
@@ -132,12 +127,10 @@ function partiesByRollCall(rows: any[]): Map<string, PartyTotal[]> {
   return grouped;
 }
 
-export function listVotes(sort: "recent" | "contested" = "recent"): ListedVote[] {
-  const parties = partiesByRollCall(db().prepare(`${PARTIES} ORDER BY rowid`).all());
-  const votes = db()
-    .prepare(`SELECT ${COLUMNS} ${FROM} ORDER BY v.voted_at DESC`)
-    .all()
-    .map((row) => toListedVote(row, parties.get(row.id as string) ?? []));
+export async function listVotes(sort: "recent" | "contested" = "recent"): Promise<ListedVote[]> {
+  const parties = partiesByRollCall(await query(`${PARTIES} ${PARTY_ORDER}`));
+  const rows = await query(`SELECT ${COLUMNS} ${FROM} ORDER BY v.voted_at DESC, v.roll DESC`);
+  const votes = rows.map((row) => toListedVote(row, parties.get(row.id) ?? []));
   // Stable sort: votes with equal margins stay newest first.
   return sort === "contested" ? votes.sort((a, b) => margin(a) - margin(b)) : votes;
 }
@@ -145,59 +138,58 @@ export function listVotes(sort: "recent" | "contested" = "recent"): ListedVote[]
 /** Gap between yes and no as a share of votes cast. Smaller means more contested. */
 export const margin = (vote: { yes: number; no: number }) => Math.abs(vote.yes - vote.no) / (vote.yes + vote.no);
 
-export function getVote(id: string): { vote: StoredVote; members: Member[] } | null {
-  const row = db().prepare(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`).get(id);
+export async function getVote(id: string): Promise<{ vote: StoredVote; members: Member[] } | null> {
+  const [row] = await query(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`, [id]);
   if (!row) return null;
-  const parties = partiesByRollCall(db().prepare(`${PARTIES} WHERE roll_call_id = ? ORDER BY rowid`).all(id));
-  const members = db()
-    .prepare(
-      `SELECT member_id AS id, name, party, state, choice FROM member_votes
-       WHERE roll_call_id = ? ORDER BY name, state`,
-    )
-    .all(id) as unknown as Member[];
+  const parties = partiesByRollCall(await query(`${PARTIES} WHERE roll_call_id = ? ${PARTY_ORDER}`, [id]));
+  const members: Member[] = await query(
+    `SELECT member_id AS id, name, party, state, choice FROM member_votes
+     WHERE roll_call_id = ? ORDER BY name, state`,
+    [id],
+  );
   return { vote: toListedVote(row, parties.get(id) ?? []) as StoredVote, members };
 }
 
 export type Position = { year: number; roll: number };
 
 /** The last House roll call up to which everything has been fetched. */
-export function getFetchState(): Position | null {
-  const row = db().prepare("SELECT year, roll FROM fetch_state WHERE chamber = 'house'").get();
-  return row ? { ...(row as Position) } : null;
+export async function getFetchState(): Promise<Position | null> {
+  const [row] = await query("SELECT year, roll FROM fetch_state WHERE chamber = 'house'");
+  return row ?? null;
 }
 
 /** Never moves backward, so overlapping refreshes can't undo each other. */
-export function advanceFetchState({ year, roll }: Position): void {
-  db()
-    .prepare(
-      `INSERT INTO fetch_state (chamber, year, roll, updated_at) VALUES ('house', ?, ?, ?)
-       ON CONFLICT (chamber) DO UPDATE SET year = excluded.year, roll = excluded.roll, updated_at = excluded.updated_at
-       WHERE (excluded.year, excluded.roll) > (fetch_state.year, fetch_state.roll)`,
-    )
-    .run(year, roll, new Date().toISOString());
+export async function advanceFetchState({ year, roll }: Position): Promise<void> {
+  await query(
+    `INSERT INTO fetch_state (chamber, year, roll, updated_at) VALUES ('house', ?, ?, ?)
+     ON CONFLICT (chamber) DO UPDATE SET year = excluded.year, roll = excluded.roll, updated_at = excluded.updated_at
+     WHERE (excluded.year, excluded.roll) > (fetch_state.year, fetch_state.roll)`,
+    [year, roll, new Date().toISOString()],
+  );
 }
 
-export function hasRollCall({ year, roll }: Position): boolean {
-  return Boolean(db().prepare("SELECT 1 FROM roll_calls WHERE id = ?").get(`${year}-house-${roll}`));
+export async function hasRollCall({ year, roll }: Position): Promise<boolean> {
+  const rows = await query("SELECT 1 FROM roll_calls WHERE id = ?", [`${year}-house-${roll}`]);
+  return rows.length > 0;
 }
 
-export function latestSaved(count: number): Position[] {
-  const rows = db().prepare("SELECT year, roll FROM roll_calls ORDER BY year DESC, roll DESC LIMIT ?").all(count);
-  return rows.map((row) => ({ ...(row as Position) }));
+export async function latestSaved(count: number): Promise<Position[]> {
+  return query("SELECT year, roll FROM roll_calls ORDER BY year DESC, roll DESC LIMIT ?", [count]);
 }
 
-export function pendingIds(): string[] {
-  return db()
-    .prepare("SELECT id FROM roll_calls WHERE status = 'pending' ORDER BY year DESC, roll DESC")
-    .all()
-    .map((row) => row.id as string);
+export async function pendingIds(): Promise<string[]> {
+  const rows = await query("SELECT id FROM roll_calls WHERE status = 'pending' ORDER BY year DESC, roll DESC");
+  return rows.map((row) => row.id);
 }
 
-export function getMeta(key: string): string | null {
-  const row = db().prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined;
+export async function getMeta(key: string): Promise<string | null> {
+  const [row] = await query("SELECT value FROM meta WHERE key = ?", [key]);
   return row?.value ?? null;
 }
 
-export function setMeta(key: string, value: string): void {
-  db().prepare("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(key, value);
+export async function setMeta(key: string, value: string): Promise<void> {
+  await query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [
+    key,
+    value,
+  ]);
 }

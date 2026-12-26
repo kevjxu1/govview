@@ -1,0 +1,62 @@
+/** Saving and reading, shared by the SQLite and PostgreSQL tests. */
+import assert from "node:assert/strict";
+import { database } from "../lib/connection.ts";
+import { advanceFetchState, getFetchState, getVote, listVotes, saveSummary, saveVote } from "../lib/db.ts";
+import type { Vote } from "../lib/house.ts";
+
+export const fields = {
+  year: 2026,
+  congress: 119,
+  legisNum: "H R 5",
+  question: "On Passage",
+  voteType: "YEA-AND-NAY",
+  result: "Passed",
+  isAmendment: false,
+  yes: 1,
+  no: 0,
+  present: 0,
+  notVoting: 0,
+  parties: [
+    { party: "Republican", yes: 1, no: 0, present: 0, notVoting: 0 },
+    { party: "Democratic", yes: 0, no: 0, present: 0, notVoting: 0 },
+  ],
+};
+
+const newVote: Vote = {
+  id: "new",
+  roll: 2,
+  votedAt: "2026-01-02T00:00",
+  title: "Protect & Serve Act",
+  description: "Protect & Serve Act",
+  ...fields,
+  members: [{ id: "B1", name: "Baker", party: "D", state: "CA", choice: "no" }],
+};
+
+export async function checkSavingAndReading(): Promise<void> {
+  await saveVote(newVote);
+  await saveVote(newVote);
+  const saved = (await getVote("new"))!;
+  const { members, ...expected } = newVote;
+  assert.deepEqual(saved.vote, {
+    ...expected,
+    status: "pending",
+    note: null,
+    key: null,
+    sourceUrl: null,
+    versionLabel: null,
+    summary: null,
+  });
+  assert.deepEqual(saved.members, members);
+  assert.equal(await getVote("missing"), null);
+  assert.ok((await listVotes()).every((vote) => !("description" in vote)), "the front page must not read descriptions");
+
+  await saveSummary("s", { content: "First", sourceUrl: null, generatedBy: "model" });
+  await saveSummary("s", { content: "Second", sourceUrl: null, generatedBy: "model" });
+
+  await advanceFetchState({ year: 2027, roll: 1 });
+  await advanceFetchState({ year: 2026, roll: 400 });
+  assert.deepEqual(await getFetchState(), { year: 2027, roll: 1 }, "the position never moves backward");
+
+  const { query } = await database();
+  await assert.rejects(query("INSERT INTO party_votes VALUES ('missing', 'Republican', 0, 0, 0, 0)"), /foreign key/i);
+}

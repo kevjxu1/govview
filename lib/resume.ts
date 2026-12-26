@@ -19,12 +19,12 @@ const list = (year: number, now: Date) => listRollCalls(year, { allow404: now.ge
 /** Downloads, checks and saves one roll call. Returns false for votes without yes/no results. */
 async function fetchAndSave(position: Position, url = clerkUrl(position)): Promise<boolean> {
   const vote = parseVote((await fetchText(url))!, position.year);
-  if (vote) saveVote(vote);
+  if (vote) await saveVote(vote);
   return Boolean(vote);
 }
 
 async function startingPosition(now: Date): Promise<Position> {
-  const [newest] = latestSaved(1);
+  const [newest] = await latestSaved(1);
   if (newest) return newest;
   const found: Position[] = [];
   for (const year of [now.getFullYear(), now.getFullYear() - 1]) {
@@ -55,8 +55,8 @@ export async function fetchRollCalls(now = new Date()) {
     }
   };
 
-  const start = getFetchState() ?? (await startingPosition(now));
-  advanceFetchState(start);
+  const start = (await getFetchState()) ?? (await startingPosition(now));
+  await advanceFetchState(start);
 
   for (let year = start.year; year <= now.getFullYear() && !giveUp(); year++) {
     const urls = new Map((await list(year, now)).map(({ roll, url }) => [roll, url]));
@@ -65,19 +65,19 @@ export async function fetchRollCalls(now = new Date()) {
       const position = { year, roll };
       const ok = await attempt(position, async () => {
         // Anything saved beyond a held position is already done.
-        if (!hasRollCall(position) && (await fetchAndSave(position, urls.get(roll)))) {
+        if (!(await hasRollCall(position)) && (await fetchAndSave(position, urls.get(roll)))) {
           saved.add(idOf(position));
           added++;
         }
       });
       // A failure holds the position, so the next run starts again from there.
       unbroken &&= ok;
-      if (unbroken) advanceFetchState(position);
+      if (unbroken) await advanceFetchState(position);
     }
   }
   const incomplete = errors.length > 0;
 
-  for (const position of latestSaved(RECENT)) {
+  for (const position of await latestSaved(RECENT)) {
     if (giveUp()) break;
     if (saved.has(idOf(position))) continue;
     await attempt(position, async () => {

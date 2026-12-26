@@ -41,7 +41,7 @@ Each refresh:
 
 ## Data
 
-Stored in `data/govview.db` (SQLite). Delete that file to start over; summaries will be generated again. Older database layouts are converted automatically.
+Production uses PostgreSQL. Local testing uses SQLite in `data/govview.db`, with no setup: delete that file to start over, and older layouts are converted automatically. The app uses PostgreSQL whenever `PGHOST` is set, and on Azure it refuses to start without it. The tests cover both, using PGlite (PostgreSQL that runs inside Node).
 
 | Table | One row per |
 |---|---|

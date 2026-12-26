@@ -16,7 +16,7 @@ const GROUPS: [Choice, string][] = [
 ];
 
 export default async function VotePage({ params }: { params: Promise<{ id: string }> }) {
-  const found = getVote((await params).id);
+  const found = await getVote((await params).id);
   if (!found) notFound();
   const { vote, members } = found;
   const { summary } = vote;

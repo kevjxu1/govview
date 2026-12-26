@@ -30,10 +30,13 @@ const SCHEMA = `
   );
 `;
 
+// PostgreSQL has no DATETIME type. New databases there need only the current tables, never conversion.
+export const POSTGRES_SCHEMA = SCHEMA.replaceAll("DATETIME", "TIMESTAMPTZ");
+
 // The model that wrote every summary saved before `generated_by` existed.
 const EARLIER_MODEL = "gpt-4.1-mini";
 
-/** Creates the tables, converting older databases in place. All or nothing. */
+/** Creates the SQLite tables, converting older databases in place. All or nothing. */
 export function migrate(db: DatabaseSync): void {
   const has = (sql: string) => Boolean(db.prepare(sql).get());
   const hasTable = (name: string) => has(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '${name}'`);

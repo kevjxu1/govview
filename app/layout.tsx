@@ -6,6 +6,8 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "GovView",
   description: "Plain-language view of the latest and most contested U.S. House votes.",
+  // Keeps the prototype's unreviewed summaries out of search results.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

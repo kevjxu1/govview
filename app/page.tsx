@@ -8,8 +8,9 @@ export const dynamic = "force-dynamic";
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   const sort = (await searchParams).sort === "contested" ? "contested" : "recent";
-  const votes = listVotes(sort);
-  const updated = getMeta("last_refresh");
+  const votes = await listVotes(sort);
+  const updated = await getMeta("last_refresh");
+  const failed = await getMeta("last_error");
 
   return (
     <>
@@ -21,10 +22,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
       <p className="muted">
         {sort === "contested" && "Ordered by how close yea and nay were among the stored votes. "}
         {updated
-          ? `Last updated ${new Date(updated).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}.`
+          ? `Last updated ${new Date(updated).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/New_York" })} ET.`
           : "Loading votes for the first time. Refresh this page in a few minutes."}
       </p>
-      {getMeta("last_error") && (
+      {failed && (
         <p className="notice">The latest update was incomplete, so some votes may be missing.</p>
       )}
       {votes.map((vote) => (

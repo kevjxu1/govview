@@ -56,9 +56,9 @@ const asked = (part: string) => requested.some((url) => url.includes(part));
 test("an empty database starts with the latest 10", async () => {
   lists[2026] = range(1, 12);
   assert.equal((await run()).added, 10);
-  assert.deepEqual(getFetchState(), { year: 2026, roll: 12 });
-  assert.equal(hasRollCall({ year: 2026, roll: 2 }), false);
-  assert.equal(getVote("2026-house-3")!.vote.status, "pending");
+  assert.deepEqual(await getFetchState(), { year: 2026, roll: 12 });
+  assert.equal(await hasRollCall({ year: 2026, roll: 2 }), false);
+  assert.equal((await getVote("2026-house-3"))!.vote.status, "pending");
 });
 
 test("a failure holds the position without blocking later roll calls", async () => {
@@ -67,16 +67,16 @@ test("a failure holds the position without blocking later roll calls", async () 
   const result = await run();
   assert.equal(result.added, 12, "all 13 new ones except the broken one");
   assert.match(result.errors[0], /roll 14/);
-  assert.deepEqual(getFetchState(), { year: 2026, roll: 13 });
-  assert.ok(getMeta("last_error"), "the front page is told the update was incomplete");
+  assert.deepEqual(await getFetchState(), { year: 2026, roll: 13 });
+  assert.ok(await getMeta("last_error"), "the front page is told the update was incomplete");
   assert.ok(asked("BILLSTATUS-119hr5"), "a pending summary is retried after it leaves the latest 10");
 });
 
 test("the next run resumes from the failed roll call", async () => {
   broken.clear();
   assert.equal((await run()).added, 1);
-  assert.deepEqual(getFetchState(), { year: 2026, roll: 25 });
-  assert.equal(getMeta("last_error"), "");
+  assert.deepEqual(await getFetchState(), { year: 2026, roll: 25 });
+  assert.equal(await getMeta("last_error"), "");
   assert.ok(!asked("roll013.xml"), "nothing before the position is downloaded again");
   assert.ok(asked("roll025.xml"), "recent roll calls are rechecked");
 });
@@ -84,7 +84,7 @@ test("the next run resumes from the failed roll call", async () => {
 test("numbering restarts in a new year", async () => {
   lists[2027] = [1, 2];
   assert.equal((await run("2027-02-01")).added, 2);
-  assert.deepEqual(getFetchState(), { year: 2027, roll: 2 });
+  assert.deepEqual(await getFetchState(), { year: 2027, roll: 2 });
 });
 
 test("repeated failures stop the run and keep the position", async () => {
@@ -94,11 +94,11 @@ test("repeated failures stop the run and keep the position", async () => {
   assert.equal(result.added, 0);
   assert.match(result.errors.at(-1)!, /Stopped after 5 failures/);
   assert.ok(!asked("2027/roll008.xml"));
-  assert.deepEqual(getFetchState(), { year: 2027, roll: 2 });
+  assert.deepEqual(await getFetchState(), { year: 2027, roll: 2 });
 });
 
 test("an unavailable vote list is an error, not a silent stop", async () => {
   delete lists[2027];
   await assert.rejects(run("2027-06-01"), /returned 404/);
-  assert.ok(getMeta("last_error"));
+  assert.ok(await getMeta("last_error"));
 });

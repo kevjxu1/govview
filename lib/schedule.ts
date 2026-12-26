@@ -10,9 +10,9 @@ const state = globalThis as { govviewSchedule?: NodeJS.Timeout };
 export function startSchedule(): void {
   if (state.govviewSchedule) return;
   const refreshIfDue = async () => {
-    const last = getMeta("last_refresh");
-    if (last && Date.now() - Date.parse(last) < EVERY) return;
     try {
+      const last = await getMeta("last_refresh");
+      if (last && Date.now() - Date.parse(last) < EVERY) return;
       const { errors } = await refresh();
       errors.forEach((e) => console.error(e));
     } catch (error) {

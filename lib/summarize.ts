@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { AzureCliCredential, getBearerTokenProvider } from "@azure/identity";
+import { getBearerTokenProvider } from "@azure/identity";
 import OpenAI from "openai";
+import { azureCredential } from "./azure.ts";
 import type { SummaryParts } from "./summary-text.ts";
 
 const CHUNK_CHARS = 60_000;
@@ -63,7 +64,7 @@ async function ask(user: string, schema?: typeof SCHEMA): Promise<string> {
   const config = aiConfig()!;
   client ??= new OpenAI({
     baseURL: `${config.endpoint}openai/v1/`,
-    apiKey: getBearerTokenProvider(new AzureCliCredential(), "https://cognitiveservices.azure.com/.default"),
+    apiKey: getBearerTokenProvider(azureCredential(), "https://cognitiveservices.azure.com/.default"),
     maxRetries: 6,
   });
   const completion = await client.chat.completions.create({

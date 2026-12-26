@@ -3,41 +3,18 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
-import { db, getVote, listVotes, saveVote } from "../lib/db.ts";
-import type { Vote } from "../lib/house.ts";
+import { after, test } from "node:test";
+import { closeDatabase, database } from "../lib/connection.ts";
+import { getVote } from "../lib/db.ts";
+import { checkSavingAndReading, fields } from "./db-checks.ts";
 
-const parties = [
-  { party: "Republican", yes: 1, no: 0, present: 0, notVoting: 0 },
-  { party: "Democratic", yes: 0, no: 0, present: 0, notVoting: 0 },
-];
-const fields = {
-  year: 2026,
-  congress: 119,
-  legisNum: "H R 5",
-  question: "On Passage",
-  voteType: "YEA-AND-NAY",
-  result: "Passed",
-  isAmendment: false,
-  yes: 1,
-  no: 0,
-  present: 0,
-  notVoting: 0,
-  parties,
-};
+const file = path.join(mkdtempSync(path.join(tmpdir(), "govview-")), "test.db");
+process.env.GOVVIEW_DB = file;
+after(closeDatabase);
+
 const oldData = { id: "old", roll: 1, votedAt: "2026-01-01T00:00", title: "Old Act", ...fields };
-const newVote: Vote = {
-  id: "new",
-  roll: 2,
-  votedAt: "2026-01-02T00:00",
-  title: "Protect & Serve Act",
-  description: "Protect & Serve Act",
-  ...fields,
-  members: [{ id: "B1", name: "Baker", party: "D", state: "CA", choice: "no" }],
-};
 
-test("converts the first database layout and saves to the new one", () => {
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "govview-")), "test.db");
+test("converts the first SQLite layout", async () => {
   const old = new DatabaseSync(file);
   old.exec(`
     CREATE TABLE votes (
@@ -56,9 +33,8 @@ test("converts the first database layout and saves to the new one", () => {
     .prepare("INSERT INTO votes (id, chamber, voted_at, data, summary_key, source_url) VALUES (?, 'house', ?, ?, 'k', ?)")
     .run("old", oldData.votedAt, JSON.stringify(oldData), "https://example.test/bill.htm");
   old.close();
-  process.env.GOVVIEW_DB = file;
 
-  const converted = getVote("old")!;
+  const converted = (await getVote("old"))!;
   assert.deepEqual(converted.vote, {
     ...oldData,
     description: null,
@@ -77,21 +53,10 @@ test("converts the first database layout and saves to the new one", () => {
     },
   });
   assert.equal(converted.members[0].name, "Adams");
-  assert.deepEqual(
-    { ...db().prepare("SELECT source_url, generated_at FROM summaries").get() },
+  const { query } = await database();
+  assert.deepEqual(await query("SELECT source_url, generated_at FROM summaries"), [
     { source_url: "https://example.test/bill.htm", generated_at: null },
-  );
-
-  saveVote(newVote);
-  saveVote(newVote);
-  const saved = getVote("new")!;
-  assert.equal(saved.vote.description, "Protect & Serve Act");
-  assert.deepEqual(saved.vote.parties, parties);
-  assert.deepEqual(saved.members.map((m) => ({ ...m })), newVote.members);
-  assert.ok(listVotes().every((vote) => !("description" in vote)), "the front page list must not read descriptions");
-  assert.throws(
-    () => db().exec("INSERT INTO party_votes VALUES ('missing', 'Republican', 0, 0, 0, 0)"),
-    /FOREIGN KEY/,
-  );
-  db().close();
+  ]);
 });
+
+test("saves and reads on SQLite", checkSavingAndReading);

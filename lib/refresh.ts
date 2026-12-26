@@ -58,13 +58,13 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
   const guidance = editsUnseenWording(text) ? EDITS_ONLY : "";
   const key = summaryKey(config.deployment, guidance + text);
 
-  let generatedBy = getSummary(key)?.generatedBy;
+  let generatedBy = (await getSummary(key))?.generatedBy;
   if (!generatedBy) {
     const source = { sourceUrl: state.sourceUrl };
     try {
       const content = formatSummary(await summarize(vote.title, text, guidance));
       generatedBy = config.deployment;
-      saveSummary(key, { ...source, content, generatedBy });
+      await saveSummary(key, { ...source, content, generatedBy });
     } catch (error) {
       if ((error as { code?: string }).code !== "content_filter") throw error;
       const official = officialSummary(status, vote.votedAt);
@@ -78,7 +78,7 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
       const { stage, ...parts } = official;
       const content = formatSummary({ ...parts, keyPoints: [], whoItAffects: "", officialStage: stage });
       generatedBy = OFFICIAL_SOURCE;
-      saveSummary(key, { ...source, content, generatedBy });
+      await saveSummary(key, { ...source, content, generatedBy });
     }
   }
   const caveat = versionCaveat(bill, version, vote.question, vote.result);
@@ -100,26 +100,27 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
 }
 
 async function run(log: (message: string) => void, now: Date) {
-  const fetched = await fetchRollCalls(now).catch((error) => {
-    setMeta("last_error", new Date().toISOString());
+  const fetched = await fetchRollCalls(now).catch(async (error) => {
+    await setMeta("last_error", new Date().toISOString());
     throw error;
   });
-  setMeta("last_error", fetched.incomplete ? new Date().toISOString() : "");
+  await setMeta("last_error", fetched.incomplete ? new Date().toISOString() : "");
 
   const { added, errors } = fetched;
-  const ids = new Set([...fetched.ids, ...pendingIds()]);
+  const ids = new Set([...fetched.ids, ...(await pendingIds())]);
+  const found = await Promise.all([...ids].map((id) => getVote(id)));
   // Newest first, so readers see recent summaries soonest when catching up.
-  const stored = [...ids].map((id) => getVote(id)!.vote).sort((a, b) => b.year - a.year || b.roll - a.roll);
+  const stored = found.map((result) => result!.vote).sort((a, b) => b.year - a.year || b.roll - a.roll);
   for (const vote of stored) {
     try {
       const state = await summaryState(vote);
-      setSummaryState(vote.id, state);
+      await setSummaryState(vote.id, state);
       log(`Roll ${vote.roll} ${vote.legisNum}: ${state.status}${state.versionLabel ? ` (${state.versionLabel})` : ""}`);
     } catch (error) {
       // An earlier good summary is left in place; otherwise the vote stays "pending" until the next refresh.
       errors.push(`Roll ${vote.roll}: ${(error as Error).message}`);
       if (!vote.summary) {
-        setSummaryState(vote.id, {
+        await setSummaryState(vote.id, {
           status: "pending",
           note: "The summary could not be created. It will be retried at the next refresh.",
           key: null,
@@ -129,7 +130,7 @@ async function run(log: (message: string) => void, now: Date) {
       }
     }
   }
-  setMeta("last_refresh", new Date().toISOString());
+  await setMeta("last_refresh", new Date().toISOString());
   return { added, checked: stored.length, errors };
 }
 
