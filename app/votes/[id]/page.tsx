@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { explainVote } from "../../../lib/explain.ts";
+import { explainRollCall } from "../../../lib/explain.ts";
 import type { Choice } from "../../../lib/house.ts";
 import { reader } from "../../../lib/roll-call-reader.ts";
 import { OFFICIAL_SOURCE } from "../../../lib/summary-text.ts";
@@ -15,11 +15,11 @@ const GROUPS: [Choice, string][] = [
   ["not_voting", "Did not vote"],
 ];
 
-export default async function VotePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function RollCallPage({ params }: { params: Promise<{ id: string }> }) {
   const found = await reader().detail((await params).id);
   if (!found) notFound();
-  const { vote, members } = found;
-  const { summary } = vote;
+  const { rollCall, members } = found;
+  const { summary } = rollCall;
 
   return (
     <>
@@ -27,14 +27,14 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
         <Link href="/">← All votes</Link>
       </p>
       <p className="muted">
-        {formatDate(vote.votedAt)} · Roll call {vote.roll} · {vote.legisNum}
+        {formatDate(rollCall.votedAt)} · Roll call {rollCall.roll} · {rollCall.legisNum}
       </p>
-      <h1>{vote.title}</h1>
+      <h1>{rollCall.title}</h1>
       <p>
-        <strong>This vote:</strong> {explainVote(vote)}
+        <strong>This vote:</strong> {explainRollCall(rollCall)}
       </p>
-      <p className="muted">Official question: {vote.question}. Passing the House alone does not make a bill law.</p>
-      <Tally vote={vote} />
+      <p className="muted">Official question: {rollCall.question}. Passing the House alone does not make a bill law.</p>
+      <Tally rollCall={rollCall} />
 
       <section>
         <h2>Summary</h2>
@@ -47,10 +47,10 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
               <span className="muted">
                 {summary.generatedBy === OFFICIAL_SOURCE
                   ? ` Describes the bill at this stage: ${summary.officialStage}`
-                  : ` from: ${vote.versionLabel}`}
+                  : ` from: ${rollCall.versionLabel}`}
               </span>
             </p>
-            {vote.note && <p className="notice">{vote.note}</p>}
+            {rollCall.note && <p className="notice">{rollCall.note}</p>}
             {summary.paragraphs.map((paragraph, i) => (
               <p key={i}>{paragraph}</p>
             ))}
@@ -72,12 +72,12 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
             )}
           </>
         ) : (
-          <p className="notice">{vote.status === "pending" ? "Summary pending. " : ""}{vote.note}</p>
+          <p className="notice">{rollCall.status === "pending" ? "Summary pending. " : ""}{rollCall.note}</p>
         )}
         <p>
-          <SourceLink vote={vote} />
-          {vote.sourceUrl && " · "}
-          <a href={`https://clerk.house.gov/Votes/${vote.year}${vote.roll}`} target="_blank" rel="noreferrer">
+          <SourceLink rollCall={rollCall} />
+          {rollCall.sourceUrl && " · "}
+          <a href={`https://clerk.house.gov/Votes/${rollCall.year}${rollCall.roll}`} target="_blank" rel="noreferrer">
             Official vote record
           </a>
         </p>
@@ -85,7 +85,7 @@ export default async function VotePage({ params }: { params: Promise<{ id: strin
 
       <section>
         <h2>By party</h2>
-        <PartyTable vote={vote} />
+        <PartyTable rollCall={rollCall} />
       </section>
 
       <section>

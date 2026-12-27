@@ -4,11 +4,11 @@ import { codedError } from "./log.ts";
 
 export type Choice = "yes" | "no" | "present" | "not_voting";
 
-export type Member = { id: string; name: string; party: string; state: string; choice: Choice };
+export type MemberVote = { id: string; name: string; party: string; state: string; choice: Choice };
 
-export type PartyTotal = { party: string; yes: number; no: number; present: number; notVoting: number };
+export type PartyVote = { party: string; yes: number; no: number; present: number; notVoting: number };
 
-export type Vote = {
+export type RollCall = {
   id: string;
   year: number;
   congress: number;
@@ -26,8 +26,8 @@ export type Vote = {
   no: number;
   present: number;
   notVoting: number;
-  parties: PartyTotal[];
-  members: Member[];
+  parties: PartyVote[];
+  members: MemberVote[];
 };
 
 const parser = new XMLParser({
@@ -50,7 +50,7 @@ const CHOICES: Record<string, Choice> = {
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Returns null for votes without a yes/no tally, such as quorum calls and Speaker elections. */
-export function parseVote(xml: string, year: number): Vote | null {
+export function parseRollCall(xml: string, year: number): RollCall | null {
   const root = parser.parse(xml)["rollcall-vote"];
   if (!root) throw codedError("NOT_HOUSE_VOTE", "Response is not a House vote file");
   const meta = root["vote-metadata"];
@@ -59,14 +59,14 @@ export function parseVote(xml: string, year: number): Vote | null {
   const no = Number(totals?.["nay-total"] ?? 0);
   if (yes + no === 0) return null;
 
-  const members: Member[] = root["vote-data"]["recorded-vote"].map((row: any) => {
+  const members: MemberVote[] = root["vote-data"]["recorded-vote"].map((row: any) => {
     const choice = CHOICES[row.vote];
     if (!choice) throw codedError("UNKNOWN_VOTE_VALUE", `Unknown vote value "${row.vote}"`);
     const who = row.legislator;
     return { id: who["name-id"], name: who["#text"], party: who.party, state: who.state, choice };
   });
 
-  const vote: Vote = {
+  const rollCall: RollCall = {
     id: `${year}-house-${meta["rollcall-num"]}`,
     year,
     congress: Number(meta.congress),
@@ -93,15 +93,15 @@ export function parseVote(xml: string, year: number): Vote | null {
     members,
   };
 
-  const expected = { yes, no, present: vote.present, not_voting: vote.notVoting };
+  const expected = { yes, no, present: rollCall.present, not_voting: rollCall.notVoting };
   for (const [choice, total] of Object.entries(expected)) {
     const counted = members.filter((m) => m.choice === choice).length;
     if (counted !== total) {
-      const message = `Roll ${vote.roll}: ${counted} members voted "${choice}" but the total says ${total}`;
+      const message = `Roll ${rollCall.roll}: ${counted} members voted "${choice}" but the total says ${total}`;
       throw codedError("VOTE_TOTAL_MISMATCH", message);
     }
   }
-  return vote;
+  return rollCall;
 }
 
 function isoDate(date: string, time = "00:00"): string {

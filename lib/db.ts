@@ -1,6 +1,6 @@
 import type { Database, Query } from "./connection.ts";
 import { database } from "./connection.ts";
-import type { Member, PartyTotal, Vote } from "./house.ts";
+import type { MemberVote, PartyVote, RollCall } from "./house.ts";
 import { encodeCursor } from "./pagination.ts";
 import type { Cursor, Sort } from "./pagination.ts";
 import { CLOSENESS } from "./schema.ts";
@@ -19,13 +19,13 @@ export type SummaryState = {
 
 export type StoredSummary = ParsedSummary & { generatedBy: string };
 
-export type StoredVote = Omit<Vote, "members"> & SummaryState & { summary: StoredSummary | null };
+export type StoredRollCall = Omit<RollCall, "members"> & SummaryState & { summary: StoredSummary | null };
 
-export type ListedVote = Omit<StoredVote, "description">;
+export type ListedRollCall = Omit<StoredRollCall, "description">;
 
 /** What one entry in the front page list shows. */
 export type RollCallCard = Pick<
-  StoredVote,
+  StoredRollCall,
   | "id"
   | "roll"
   | "votedAt"
@@ -55,25 +55,25 @@ async function insertRows(run: Query, table: string, rows: unknown[][]): Promise
   await run(`INSERT INTO ${table} VALUES ${rows.map(() => row)}`, rows.flat());
 }
 
-export async function saveVote(vote: Vote): Promise<void> {
+export async function saveRollCall(rollCall: RollCall): Promise<void> {
   const columns = {
-    id: vote.id,
+    id: rollCall.id,
     chamber: "house",
-    year: vote.year,
-    congress: vote.congress,
-    roll: vote.roll,
-    voted_at: vote.votedAt,
-    legis_num: vote.legisNum,
-    title: vote.title,
-    description: vote.description,
-    question: vote.question,
-    vote_type: vote.voteType,
-    result: vote.result,
-    is_amendment: Number(vote.isAmendment),
-    yes_count: vote.yes,
-    no_count: vote.no,
-    present_count: vote.present,
-    not_voting_count: vote.notVoting,
+    year: rollCall.year,
+    congress: rollCall.congress,
+    roll: rollCall.roll,
+    voted_at: rollCall.votedAt,
+    legis_num: rollCall.legisNum,
+    title: rollCall.title,
+    description: rollCall.description,
+    question: rollCall.question,
+    vote_type: rollCall.voteType,
+    result: rollCall.result,
+    is_amendment: Number(rollCall.isAmendment),
+    yes_count: rollCall.yes,
+    no_count: rollCall.no,
+    present_count: rollCall.present,
+    not_voting_count: rollCall.notVoting,
   };
   const names = Object.keys(columns);
   const updates = names.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`);
@@ -82,25 +82,25 @@ export async function saveVote(vote: Vote): Promise<void> {
       `INSERT INTO roll_calls (${names}) VALUES (${names.map(() => "?")}) ON CONFLICT (id) DO UPDATE SET ${updates}`,
       Object.values(columns),
     );
-    await run("DELETE FROM party_votes WHERE roll_call_id = ?", [vote.id]);
+    await run("DELETE FROM party_votes WHERE roll_call_id = ?", [rollCall.id]);
     await insertRows(
       run,
       "party_votes",
-      vote.parties.map((p) => [vote.id, p.party, p.yes, p.no, p.present, p.notVoting]),
+      rollCall.parties.map((p) => [rollCall.id, p.party, p.yes, p.no, p.present, p.notVoting]),
     );
-    await run("DELETE FROM member_votes WHERE roll_call_id = ?", [vote.id]);
+    await run("DELETE FROM member_votes WHERE roll_call_id = ?", [rollCall.id]);
     await insertRows(
       run,
       "member_votes",
-      vote.members.map((m) => [vote.id, m.id, m.name, m.party, m.state, m.choice]),
+      rollCall.members.map((m) => [rollCall.id, m.id, m.name, m.party, m.state, m.choice]),
     );
   });
 }
 
-export async function setSummaryState(voteId: string, state: SummaryState): Promise<void> {
+export async function setSummaryState(rollCallId: string, state: SummaryState): Promise<void> {
   await query(
     "UPDATE roll_calls SET status = ?, note = ?, summary_key = ?, source_url = ?, version_label = ? WHERE id = ?",
-    [state.status, state.note, state.key, state.sourceUrl, state.versionLabel, voteId],
+    [state.status, state.note, state.key, state.sourceUrl, state.versionLabel, rollCallId],
   );
 }
 
@@ -135,7 +135,7 @@ const PARTIES = `
 // The order the Clerk's vote files use.
 const PARTY_ORDER = `ORDER BY CASE party WHEN 'Republican' THEN 0 WHEN 'Democratic' THEN 1 ELSE 2 END, party`;
 
-function toListedVote({ content, generatedBy, isAmendment, ...row }: any, parties: PartyTotal[]): ListedVote {
+function toListedRollCall({ content, generatedBy, isAmendment, ...row }: any, parties: PartyVote[]): ListedRollCall {
   return {
     ...row,
     isAmendment: Boolean(isAmendment),
@@ -144,10 +144,10 @@ function toListedVote({ content, generatedBy, isAmendment, ...row }: any, partie
   };
 }
 
-function partiesByRollCall(rows: any[]): Map<string, PartyTotal[]> {
-  const grouped = new Map<string, PartyTotal[]>();
+function partiesByRollCall(rows: any[]): Map<string, PartyVote[]> {
+  const grouped = new Map<string, PartyVote[]>();
   for (const { roll_call_id, ...party } of rows) {
-    grouped.set(roll_call_id, [...(grouped.get(roll_call_id) ?? []), party as PartyTotal]);
+    grouped.set(roll_call_id, [...(grouped.get(roll_call_id) ?? []), party as PartyVote]);
   }
   return grouped;
 }
@@ -204,16 +204,16 @@ export async function listPage(sort: Sort, limit: number, after?: Cursor): Promi
   };
 }
 
-export async function getVote(id: string): Promise<{ vote: StoredVote; members: Member[] } | null> {
+export async function getRollCall(id: string): Promise<{ rollCall: StoredRollCall; members: MemberVote[] } | null> {
   const [row] = await query(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`, [id]);
   if (!row) return null;
   const parties = partiesByRollCall(await query(`${PARTIES} WHERE roll_call_id = ? ${PARTY_ORDER}`, [id]));
-  const members: Member[] = await query(
+  const members: MemberVote[] = await query(
     `SELECT member_id AS id, name, party, state, choice FROM member_votes
      WHERE roll_call_id = ? ORDER BY name, state`,
     [id],
   );
-  return { vote: toListedVote(row, parties.get(id) ?? []) as StoredVote, members };
+  return { rollCall: toListedRollCall(row, parties.get(id) ?? []) as StoredRollCall, members };
 }
 
 export type Position = { year: number; roll: number };

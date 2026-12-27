@@ -1,38 +1,39 @@
 import Link from "next/link";
 import type { RollCallCard } from "../lib/db.ts";
-import { explainVote } from "../lib/explain.ts";
+import { explainRollCall } from "../lib/explain.ts";
 import { OFFICIAL_SOURCE } from "../lib/summary-text.ts";
 import { formatDate, PartyTable, SourceLink, Tally } from "./parts.tsx";
 
-export function Card({ vote }: { vote: RollCallCard }) {
+export function Card({ rollCall }: { rollCall: RollCallCard }) {
   return (
     <article>
       <p className="muted">
-        {formatDate(vote.votedAt)} · Roll call {vote.roll} · {vote.legisNum}
+        {formatDate(rollCall.votedAt)} · Roll call {rollCall.roll} · {rollCall.legisNum}
       </p>
       <h2>
-        <Link href={`/votes/${vote.id}`}>{vote.title}</Link>
+        <Link href={`/votes/${rollCall.id}`}>{rollCall.title}</Link>
       </h2>
-      {vote.summary ? (
+      {rollCall.summary ? (
         <p>
           <span className="badge">
-            {vote.summary.generatedBy === OFFICIAL_SOURCE ? "Official summary" : "AI summary"}
+            {rollCall.summary.generatedBy === OFFICIAL_SOURCE ? "Official summary" : "AI summary"}
           </span>
-          {vote.status === "provisional" && <span className="badge warn">Provisional</span>} {vote.summary.short}
+          {rollCall.status === "provisional" && <span className="badge warn">Provisional</span>}{" "}
+          {rollCall.summary.short}
         </p>
       ) : (
         <p className="muted">
-          {vote.status === "pending" ? "Summary pending. " : ""}
-          {vote.note}
+          {rollCall.status === "pending" ? "Summary pending. " : ""}
+          {rollCall.note}
         </p>
       )}
-      {vote.summary && vote.note && <p className="notice">{vote.note}</p>}
+      {rollCall.summary && rollCall.note && <p className="notice">{rollCall.note}</p>}
       <p>
-        <strong>This vote:</strong> {explainVote(vote)}
+        <strong>This vote:</strong> {explainRollCall(rollCall)}
       </p>
-      <Tally vote={vote} />
-      <PartyTable vote={vote} />
-      <SourceLink vote={vote} />
+      <Tally rollCall={rollCall} />
+      <PartyTable rollCall={rollCall} />
+      <SourceLink rollCall={rollCall} />
     </article>
   );
 }

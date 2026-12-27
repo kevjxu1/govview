@@ -5,7 +5,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { closeDatabase, database } from "../lib/connection.ts";
-import { getVote } from "../lib/db.ts";
+import { getRollCall } from "../lib/db.ts";
 import { checkSavingAndReading, fields } from "./db-checks.ts";
 
 const file = path.join(mkdtempSync(path.join(tmpdir(), "govview-")), "test.db");
@@ -34,8 +34,8 @@ test("converts the first SQLite layout", async () => {
     .run("old", oldData.votedAt, JSON.stringify(oldData), "https://example.test/bill.htm");
   old.close();
 
-  const converted = (await getVote("old"))!;
-  assert.deepEqual(converted.vote, {
+  const converted = (await getRollCall("old"))!;
+  assert.deepEqual(converted.rollCall, {
     ...oldData,
     description: null,
     status: "pending",

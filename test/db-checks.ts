@@ -1,8 +1,8 @@
 /** Saving and reading, shared by the SQLite and PostgreSQL tests. */
 import assert from "node:assert/strict";
 import { database } from "../lib/connection.ts";
-import { advanceFetchState, getFetchState, getVote, listPage, saveSummary, saveVote } from "../lib/db.ts";
-import type { Vote } from "../lib/house.ts";
+import { advanceFetchState, getFetchState, getRollCall, listPage, saveRollCall, saveSummary } from "../lib/db.ts";
+import type { RollCall } from "../lib/house.ts";
 
 export const fields = {
   year: 2026,
@@ -22,7 +22,7 @@ export const fields = {
   ],
 };
 
-const newVote: Vote = {
+const newRollCall: RollCall = {
   id: "new",
   roll: 2,
   votedAt: "2026-01-02T00:00",
@@ -33,11 +33,11 @@ const newVote: Vote = {
 };
 
 export async function checkSavingAndReading(): Promise<void> {
-  await saveVote(newVote);
-  await saveVote(newVote);
-  const saved = (await getVote("new"))!;
-  const { members, ...expected } = newVote;
-  assert.deepEqual(saved.vote, {
+  await saveRollCall(newRollCall);
+  await saveRollCall(newRollCall);
+  const saved = (await getRollCall("new"))!;
+  const { members, ...expected } = newRollCall;
+  assert.deepEqual(saved.rollCall, {
     ...expected,
     status: "pending",
     note: null,
@@ -47,7 +47,7 @@ export async function checkSavingAndReading(): Promise<void> {
     summary: null,
   });
   assert.deepEqual(saved.members, members);
-  assert.equal(await getVote("missing"), null);
+  assert.equal(await getRollCall("missing"), null);
   const { items } = await listPage("recent", 10);
   assert.ok(items.every((item) => !("description" in item)), "the front page must not read descriptions");
 

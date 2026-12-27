@@ -13,8 +13,8 @@ import {
   versionCaveat,
   withBaseText,
 } from "./bill.ts";
-import { getSummary, getVote, pendingIds, saveSummary, setMeta, setSummaryState } from "./db.ts";
-import type { ListedVote, SummaryState } from "./db.ts";
+import { getRollCall, getSummary, pendingIds, saveSummary, setMeta, setSummaryState } from "./db.ts";
+import type { ListedRollCall, SummaryState } from "./db.ts";
 import { fetchText } from "./http.ts";
 import { errorCode, serverLog } from "./log.ts";
 import { fetchRollCalls } from "./resume.ts";
@@ -22,8 +22,8 @@ import { PARTIAL_NOTE } from "./schema.ts";
 import { aiConfig, EDITS_ONLY, isLongText, isPartialText, summarize, summaryKey } from "./summarize.ts";
 import { formatSummary, OFFICIAL_SOURCE } from "./summary-text.ts";
 
-async function summaryState(vote: ListedVote): Promise<SummaryState> {
-  const bill = billRef(vote.legisNum, vote.congress);
+async function summaryState(rollCall: ListedRollCall): Promise<SummaryState> {
+  const bill = billRef(rollCall.legisNum, rollCall.congress);
   const state: SummaryState = {
     status: "none",
     note: "This vote is not tied to a bill or resolution.",
@@ -32,13 +32,13 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
     versionLabel: null,
   };
   if (!bill) return state;
-  if (vote.isAmendment) {
+  if (rollCall.isAmendment) {
     return { ...state, note: "This vote was on an amendment. GovView does not fetch amendment text yet." };
   }
 
   const status = await fetchText(billStatusUrl(bill), { allow404: true });
   const versions = status ? parseVersions(status) : [];
-  const version = pickVersion(versions, vote.votedAt, vote.question);
+  const version = pickVersion(versions, rollCall.votedAt, rollCall.question);
   if (!status || !version) return { ...state, status: "pending", note: "The bill text has not been published yet." };
 
   state.sourceUrl = readableUrl(version);
@@ -68,12 +68,12 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
   if (!generatedBy) {
     const source = { sourceUrl: state.sourceUrl };
     try {
-      const content = formatSummary(await summarize(vote.title, text, guidance));
+      const content = formatSummary(await summarize(rollCall.title, text, guidance));
       generatedBy = config.deployment;
       await saveSummary(key, { ...source, content, generatedBy });
     } catch (error) {
       if ((error as { code?: string }).code !== "content_filter") throw error;
-      const official = officialSummary(status, vote.votedAt);
+      const official = officialSummary(status, rollCall.votedAt);
       if (!official) {
         return {
           ...state,
@@ -87,7 +87,7 @@ async function summaryState(vote: ListedVote): Promise<SummaryState> {
       await saveSummary(key, { ...source, content, generatedBy });
     }
   }
-  const caveat = versionCaveat(bill, version, vote.question, vote.result);
+  const caveat = versionCaveat(bill, version, rollCall.question, rollCall.result);
   const official = generatedBy === OFFICIAL_SOURCE;
   const declined = official
     ? "The AI service's content filter declined to summarize this text, so this is the official summary."
@@ -114,21 +114,23 @@ async function run(log: (message: string) => void, now: Date) {
 
   const { added, errors } = fetched;
   const ids = new Set([...fetched.ids, ...(await pendingIds())]);
-  const found = await Promise.all([...ids].map((id) => getVote(id)));
+  const found = await Promise.all([...ids].map((id) => getRollCall(id)));
   // Newest first, so readers see recent summaries soonest when catching up.
-  const stored = found.map((result) => result!.vote).sort((a, b) => b.year - a.year || b.roll - a.roll);
-  for (const vote of stored) {
+  const stored = found.map((result) => result!.rollCall).sort((a, b) => b.year - a.year || b.roll - a.roll);
+  for (const rollCall of stored) {
     try {
-      const state = await summaryState(vote);
-      await setSummaryState(vote.id, state);
-      log(`Roll ${vote.roll} ${vote.legisNum}: ${state.status}${state.versionLabel ? ` (${state.versionLabel})` : ""}`);
-      serverLog()?.info({ year: vote.year, roll: vote.roll, step: "summarize", status: state.status }, "summary checked");
+      const state = await summaryState(rollCall);
+      await setSummaryState(rollCall.id, state);
+      const { year, roll, legisNum } = rollCall;
+      log(`Roll ${roll} ${legisNum}: ${state.status}${state.versionLabel ? ` (${state.versionLabel})` : ""}`);
+      serverLog()?.info({ year, roll, step: "summarize", status: state.status }, "summary checked");
     } catch (error) {
-      // An earlier good summary is left in place; otherwise the vote stays "pending" until the next refresh.
-      errors.push(`Roll ${vote.roll}: ${(error as Error).message}`);
-      serverLog()?.error({ code: errorCode(error), year: vote.year, roll: vote.roll, step: "summarize" }, "summary failed");
-      if (!vote.summary) {
-        await setSummaryState(vote.id, {
+      // An earlier good summary is left in place; otherwise it stays "pending" until the next refresh.
+      const { year, roll } = rollCall;
+      errors.push(`Roll ${roll}: ${(error as Error).message}`);
+      serverLog()?.error({ code: errorCode(error), year, roll, step: "summarize" }, "summary failed");
+      if (!rollCall.summary) {
+        await setSummaryState(rollCall.id, {
           status: "pending",
           note: "The summary could not be created. It will be retried at the next refresh.",
           key: null,

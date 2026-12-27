@@ -5,15 +5,15 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { GET } from "../app/api/roll-calls/route.ts";
 import { closeDatabase } from "../lib/connection.ts";
-import { listPage, saveVote } from "../lib/db.ts";
-import type { Vote } from "../lib/house.ts";
+import { listPage, saveRollCall } from "../lib/db.ts";
+import type { RollCall } from "../lib/house.ts";
 import { decodeCursor, encodeCursor, parseLimit } from "../lib/pagination.ts";
 import type { Sort } from "../lib/pagination.ts";
 
 process.env.GOVVIEW_DB = path.join(mkdtempSync(path.join(tmpdir(), "govview-")), "test.db");
 after(closeDatabase);
 
-const vote = (roll: number, votedAt: string, yes: number, no: number): Vote => ({
+const rollCall = (roll: number, votedAt: string, yes: number, no: number): RollCall => ({
   id: `2026-house-${roll}`,
   year: 2026,
   congress: 119,
@@ -36,13 +36,13 @@ const vote = (roll: number, votedAt: string, yes: number, no: number): Vote => (
 
 before(async () => {
   // Same minute and closeness as 98, so only the roll number orders them.
-  await saveVote(vote(97, "2026-03-01T10:00", 100, 300));
-  await saveVote(vote(98, "2026-03-01T10:00", 300, 100));
+  await saveRollCall(rollCall(97, "2026-03-01T10:00", 100, 300));
+  await saveRollCall(rollCall(98, "2026-03-01T10:00", 300, 100));
   // Two at the same minute, on either side of a change in the number of digits.
-  await saveVote(vote(99, "2026-03-02T10:00", 201, 200));
-  await saveVote(vote(100, "2026-03-02T10:00", 300, 100));
-  await saveVote(vote(101, "2026-03-03T10:00", 220, 200));
-  await saveVote(vote(102, "2026-03-04T10:00", 100, 300));
+  await saveRollCall(rollCall(99, "2026-03-02T10:00", 201, 200));
+  await saveRollCall(rollCall(100, "2026-03-02T10:00", 300, 100));
+  await saveRollCall(rollCall(101, "2026-03-03T10:00", 220, 200));
+  await saveRollCall(rollCall(102, "2026-03-04T10:00", 100, 300));
 });
 
 async function walk(sort: Sort, limit: number): Promise<number[]> {
@@ -73,7 +73,7 @@ test("pages through least contested, with equally wide votes newest first", asyn
 
 test("a roll call added between pages does not shift the next page", async () => {
   const first = await listPage("recent", 2);
-  await saveVote(vote(103, "2026-03-05T10:00", 1, 0));
+  await saveRollCall(rollCall(103, "2026-03-05T10:00", 1, 0));
   const second = await listPage("recent", 2, decodeCursor("recent", first.nextCursor!)!);
   assert.deepEqual(second.items.map((item) => item.roll), [100, 99]);
 });

@@ -1,7 +1,7 @@
 /** Decides which roll calls to download, picking up after the last one fetched successfully. */
-import { advanceFetchState, getFetchState, hasRollCall, latestSaved, saveVote } from "./db.ts";
+import { advanceFetchState, getFetchState, hasRollCall, latestSaved, saveRollCall } from "./db.ts";
 import type { Position } from "./db.ts";
-import { listRollCalls, parseVote } from "./house.ts";
+import { listRollCalls, parseRollCall } from "./house.ts";
 import { fetchText } from "./http.ts";
 import { codedError, errorCode, serverLog } from "./log.ts";
 
@@ -21,9 +21,9 @@ const list = (year: number, now: Date) => listRollCalls(year, { allow404: now.ge
 
 /** Downloads, checks and saves one roll call. Returns false for votes without yes/no results. */
 async function fetchAndSave(position: Position, url = clerkUrl(position)): Promise<boolean> {
-  const vote = parseVote((await fetchText(url))!, position.year);
-  if (vote) await saveVote(vote);
-  return Boolean(vote);
+  const rollCall = parseRollCall((await fetchText(url))!, position.year);
+  if (rollCall) await saveRollCall(rollCall);
+  return Boolean(rollCall);
 }
 
 async function startingPosition(now: Date): Promise<Position> {

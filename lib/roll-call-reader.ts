@@ -1,8 +1,8 @@
 import { ByteLruCache } from "./cache/byte-lru.ts";
 import { CacheAside } from "./cache/cache-aside.ts";
-import { getMeta, getVote, listPage } from "./db.ts";
-import type { Page, StoredVote } from "./db.ts";
-import type { Member } from "./house.ts";
+import { getMeta, getRollCall, listPage } from "./db.ts";
+import type { Page, StoredRollCall } from "./db.ts";
+import type { MemberVote } from "./house.ts";
 import { encodeCursor } from "./pagination.ts";
 import type { Cursor, Sort } from "./pagination.ts";
 
@@ -22,8 +22,8 @@ export class RollCallReader {
     return (await this.#cache.getOrLoad(key, () => listPage(sort, limit, after)))!;
   }
 
-  detail(id: string): Promise<{ vote: StoredVote; members: Member[] } | null> {
-    return this.#cache.getOrLoad(`roll:${id}`, () => getVote(id));
+  detail(id: string): Promise<{ rollCall: StoredRollCall; members: MemberVote[] } | null> {
+    return this.#cache.getOrLoad(`roll:${id}`, () => getRollCall(id));
   }
 
   /** When the data was last refreshed, and whether that refresh was incomplete. */

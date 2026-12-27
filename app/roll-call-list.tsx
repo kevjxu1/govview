@@ -64,8 +64,8 @@ export function RollCallList({ sort, first }: { sort: Sort; first: Page }) {
 
   return (
     <>
-      {page.items.map((vote) => (
-        <Card key={vote.id} vote={vote} />
+      {page.items.map((rollCall) => (
+        <Card key={rollCall.id} rollCall={rollCall} />
       ))}
       <div ref={end} />
       <p className="muted" role="status">

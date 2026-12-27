@@ -9,18 +9,18 @@ export const formatDate = (value: string) =>
     year: "numeric",
   });
 
-export function Tally({ vote }: { vote: RollCallCard }) {
+export function Tally({ rollCall }: { rollCall: RollCallCard }) {
   return (
     <div className="tally">
-      <span className="yes">Yea {vote.yes}</span>
-      <span className="no">Nay {vote.no}</span>
-      <span className="result">{vote.result}</span>
-      {needsTwoThirds(vote.voteType) && <span className="badge">Needed two-thirds</span>}
+      <span className="yes">Yea {rollCall.yes}</span>
+      <span className="no">Nay {rollCall.no}</span>
+      <span className="result">{rollCall.result}</span>
+      {needsTwoThirds(rollCall.voteType) && <span className="badge">Needed two-thirds</span>}
     </div>
   );
 }
 
-export function PartyTable({ vote }: { vote: RollCallCard }) {
+export function PartyTable({ rollCall }: { rollCall: RollCallCard }) {
   return (
     <table>
       <thead>
@@ -33,7 +33,7 @@ export function PartyTable({ vote }: { vote: RollCallCard }) {
         </tr>
       </thead>
       <tbody>
-        {vote.parties
+        {rollCall.parties
           .filter((p) => p.yes + p.no + p.present + p.notVoting > 0)
           .map((p) => (
             <tr key={p.party}>
@@ -49,11 +49,11 @@ export function PartyTable({ vote }: { vote: RollCallCard }) {
   );
 }
 
-export function SourceLink({ vote }: { vote: RollCallCard }) {
-  if (!vote.sourceUrl) return null;
+export function SourceLink({ rollCall }: { rollCall: RollCallCard }) {
+  if (!rollCall.sourceUrl) return null;
   return (
-    <a href={vote.sourceUrl} target="_blank" rel="noreferrer">
-      {vote.versionLabel ? "Read the source text" : "Bill page on Congress.gov"}
+    <a href={rollCall.sourceUrl} target="_blank" rel="noreferrer">
+      {rollCall.versionLabel ? "Read the source text" : "Bill page on Congress.gov"}
     </a>
   );
 }

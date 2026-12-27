@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { billRef, billText, neededBase, pickVersion, textNote, versionCaveat } from "../lib/bill.ts";
 import type { TextVersion } from "../lib/bill.ts";
-import { listRollCalls, parseVote } from "../lib/house.ts";
+import { listRollCalls, parseRollCall } from "../lib/house.ts";
 
-const voteXml = (yeas: number, nays: number) => `<?xml version="1.0"?>
+const rollCallXml = (yeas: number, nays: number) => `<?xml version="1.0"?>
 <rollcall-vote>
   <vote-metadata>
     <congress>119</congress><rollcall-num>7</rollcall-num><legis-num>H R 5</legis-num>
@@ -25,18 +25,18 @@ const voteXml = (yeas: number, nays: number) => `<?xml version="1.0"?>
 </rollcall-vote>`;
 
 test("reads a vote and treats Aye/No like Yea/Nay", () => {
-  const vote = parseVote(voteXml(1, 1), 2026)!;
-  assert.equal(vote.votedAt, "2026-03-05T09:05");
-  assert.deepEqual(vote.members.map((m) => m.choice), ["yes", "no"]);
+  const rollCall = parseRollCall(rollCallXml(1, 1), 2026)!;
+  assert.equal(rollCall.votedAt, "2026-03-05T09:05");
+  assert.deepEqual(rollCall.members.map((m) => m.choice), ["yes", "no"]);
 });
 
 test("rejects a vote whose members do not add up to the totals", () => {
-  assert.throws(() => parseVote(voteXml(2, 1), 2026), /total says 2/);
+  assert.throws(() => parseRollCall(rollCallXml(2, 1), 2026), /total says 2/);
 });
 
 test("skips votes with no yea or nay, and rejects a web page served in place of a vote", () => {
-  assert.equal(parseVote(voteXml(0, 0), 2026), null);
-  assert.throws(() => parseVote("<html><body>Not found</body></html>", 2026), /not a House vote/);
+  assert.equal(parseRollCall(rollCallXml(0, 0), 2026), null);
+  assert.throws(() => parseRollCall("<html><body>Not found</body></html>", 2026), /not a House vote/);
 });
 
 const listPage = (rolls: number[], next?: string) =>

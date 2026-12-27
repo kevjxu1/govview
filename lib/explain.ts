@@ -1,6 +1,6 @@
 /** Fixed wording for what each kind of vote decides, so procedure is never left to the AI. */
-export function explainVote(vote: { question: string; legisNum: string; title: string; isAmendment: boolean }): string {
-  const { question, title, isAmendment } = vote;
+export function explainRollCall(rollCall: { question: string; legisNum: string; title: string; isAmendment: boolean }): string {
+  const { question, title, isAmendment } = rollCall;
   const fastTrack = "using a fast-track process that limits debate, bars changes from the floor and needs a two-thirds majority";
 
   if (/objections of the president/i.test(question))

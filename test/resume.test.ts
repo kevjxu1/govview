@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mock, test } from "node:test";
-import { getFetchState, getMeta, getVote, hasRollCall } from "../lib/db.ts";
+import { getFetchState, getMeta, getRollCall, hasRollCall } from "../lib/db.ts";
 import { refresh } from "../lib/refresh.ts";
 
 process.env.GOVVIEW_DB = path.join(mkdtempSync(path.join(tmpdir(), "govview-")), "test.db");
@@ -15,7 +15,7 @@ let requested: string[] = [];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 // Roll 3 of 2026 is about a bill whose text is never published; the others aren't about a bill.
-const voteXml = (year: number, roll: number) => `<rollcall-vote>
+const rollCallXml = (year: number, roll: number) => `<rollcall-vote>
   <vote-metadata>
     <congress>119</congress><rollcall-num>${roll}</rollcall-num>
     <legis-num>${year === 2026 && roll === 3 ? "H R 5" : "ADJOURN"}</legis-num>
@@ -44,7 +44,7 @@ mock.method(globalThis, "fetch", async (input: string) => {
   const file = input.match(/evs\/(\d+)\/roll(\d+)\.xml/);
   if (!file) return new Response("", { status: 404 });
   const [year, roll] = [Number(file[1]), Number(file[2])];
-  return broken.has(`${year}/${roll}`) ? new Response("", { status: 500 }) : new Response(voteXml(year, roll));
+  return broken.has(`${year}/${roll}`) ? new Response("", { status: 500 }) : new Response(rollCallXml(year, roll));
 });
 
 const run = (date = "2026-06-01") => {
@@ -58,7 +58,7 @@ test("an empty database starts with the latest 20", async () => {
   assert.equal((await run()).added, 20);
   assert.deepEqual(await getFetchState(), { year: 2026, roll: 22 });
   assert.equal(await hasRollCall({ year: 2026, roll: 2 }), false);
-  assert.equal((await getVote("2026-house-3"))!.vote.status, "pending");
+  assert.equal((await getRollCall("2026-house-3"))!.rollCall.status, "pending");
 });
 
 test("a failure holds the position without blocking later roll calls", async () => {
