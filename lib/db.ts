@@ -7,7 +7,7 @@ import { CLOSENESS } from "./schema.ts";
 import { parseSummary } from "./summary-text.ts";
 import type { ParsedSummary } from "./summary-text.ts";
 
-export type SummaryStatus = "ready" | "provisional" | "pending" | "none";
+export type SummaryStatus = "ready" | "provisional" | "pending" | "queued" | "none";
 
 export type SummaryState = {
   status: SummaryStatus;

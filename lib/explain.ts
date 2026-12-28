@@ -5,7 +5,7 @@ export function explainRollCall(rollCall: { question: string; legisNum: string; 
 
   if (/objections of the president/i.test(question))
     return "Whether to pass the measure despite the President's veto. This needs a two-thirds majority.";
-  if (isAmendment) return "Whether to change a measure by adding this amendment. It was not a vote on passing the measure.";
+  if (isAmendment) return "Whether to make the change this amendment proposes. It was not a vote on passing the measure.";
   if (/suspend the rules/i.test(question)) {
     if (/concur/i.test(question)) return `Whether to agree to the Senate's changes, ${fastTrack}.`;
     if (/agree/i.test(question)) return `Whether to adopt the resolution, ${fastTrack}.`;

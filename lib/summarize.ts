@@ -38,6 +38,14 @@ const SCHEMA = {
 
 let client: OpenAI | undefined;
 
+export type Usage = { input: number; cached: number; output: number };
+let usageListener: ((usage: Usage) => void) | undefined;
+
+/** Reports the tokens each model request used, for keeping track of spending. */
+export function trackUsage(listener: ((usage: Usage) => void) | undefined): void {
+  usageListener = listener;
+}
+
 export function aiConfig() {
   const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
   const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
@@ -61,7 +69,12 @@ export function splitText(text: string, size = CHUNK_CHARS): string[] {
   return chunks;
 }
 
-async function ask(user: string, schema?: typeof SCHEMA): Promise<string> {
+export type ModelRequest = (
+  user: string,
+  schema?: Record<string, unknown>,
+) => Promise<{ content: string | null; usage?: Usage }>;
+
+const azureModel: ModelRequest = async (user, schema) => {
   const config = aiConfig()!;
   client ??= new OpenAI({
     baseURL: `${config.endpoint}openai/v1/`,
@@ -77,7 +90,27 @@ async function ask(user: string, schema?: typeof SCHEMA): Promise<string> {
     ],
     ...(schema && { response_format: { type: "json_schema", json_schema: { name: "summary", strict: true, schema } } }),
   });
-  const content = completion.choices[0]?.message.content;
+  const usage = completion.usage;
+  return {
+    content: completion.choices[0]?.message.content ?? null,
+    usage: usage && {
+      input: usage.prompt_tokens,
+      cached: usage.prompt_tokens_details?.cached_tokens ?? 0,
+      output: usage.completion_tokens,
+    },
+  };
+};
+
+let model = azureModel;
+
+/** Lets tests answer in place of Azure OpenAI. */
+export function useModel(replacement: ModelRequest | undefined): void {
+  model = replacement ?? azureModel;
+}
+
+async function ask(user: string, schema?: Record<string, unknown>): Promise<string> {
+  const { content, usage } = await model(user, schema);
+  if (usage) usageListener?.(usage);
   if (!content) throw codedError("EMPTY_MODEL_RESPONSE", "The model returned no text");
   return content;
 }
@@ -106,4 +139,77 @@ export async function summarize(title: string, text: string, guidance = ""): Pro
   // The model tends to guess the effect in one-line form even when told not to, so that line is fixed.
   if (guidance === EDITS_ONLY) summary.short = EDITS_SHORT;
   return summary;
+}
+
+// About 60,000 tokens, so that one request stays within the model's tokens-per-minute limit.
+const BILL_PART_CHARS = 240_000;
+const MAX_AMENDMENT_CHARS = 240_000;
+const AMENDMENT_PROMPT_VERSION = "1";
+
+/** True when the bill is too long to read in one request. */
+export const isReadInParts = (bill: string) => bill.length > BILL_PART_CHARS;
+
+const FOCUS = `This is about an amendment: a proposed change to a bill, voted on by itself. Summarize what the amendment would change. The bill is background for understanding the change, not something to summarize.
+- "short" begins with the change itself, for example "Would remove..." or "Would add...".
+- Say what the amendment adds, removes or replaces, and what would be different as a result.
+- Describe the bill only where that makes the change easier to understand, for example what a struck section did.
+- "keyPoints" lists only changes the amendment makes. "whoItAffects" covers only who those changes affect.
+- Do not say whether the amendment passed.
+- Spell out an abbreviation only if the supplied texts spell it out. In appropriations, "SRA" means the spending reduction account, where money cut from a program is recorded instead of being given to another.
+- Page and line numbers point into a printed copy you cannot see. Do not guess what is printed there.
+- When you call something higher, lower, broader or narrower, say than what. Compare with current law only if the texts say what current law is.`;
+
+const NO_BILL = `The bill itself is not supplied. Describe only what the amendment says, and do not guess what the wording it changes currently says.`;
+
+const DESCRIPTION_ONLY = `The amendment's own wording is not supplied, only its official description. State what the description says and nothing more: add no conditions, consequences or details it does not give.`;
+
+const AMENDMENT_CHECK = `${CHECK} Also remove any detail about the bill that does not help explain what the amendment changes.`;
+
+const AMENDMENT_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    short: { type: "string", description: "One or two sentences, at most 40 words, on what the amendment would change." },
+    overview: { type: "string", description: "One to three short paragraphs on the change." },
+    keyPoints: { type: "array", items: { type: "string" }, description: "One to five changes the amendment makes." },
+    whoItAffects: { type: "string", description: "Who the change affects, according to the texts." },
+  },
+};
+
+export const amendmentKey = (deployment: string, amendment: string, bill: string | null) =>
+  summaryKey(deployment, `amendment ${AMENDMENT_PROMPT_VERSION}\n${amendment}\n\n${bill ?? ""}`);
+
+/**
+ * Summarizes the change an amendment makes, reading the whole bill. The bill goes first in each request,
+ * so that votes on the same bill can reuse the model's cache of it.
+ */
+export async function summarizeAmendment(
+  title: string,
+  amendment: string,
+  bill: string | null,
+  { fullText = true } = {},
+): Promise<SummaryParts> {
+  const change = `<amendment>\n${amendment.slice(0, MAX_AMENDMENT_CHARS)}\n</amendment>`;
+  let material = change;
+  if (bill && !isReadInParts(bill)) material = `<bill>\n${bill}\n</bill>\n\n${change}`;
+  else if (bill) {
+    const parts = splitText(bill, BILL_PART_CHARS);
+    const notes: string[] = [];
+    for (const [i, part] of parts.entries()) {
+      notes.push(
+        await ask(
+          `<bill part="${i + 1} of ${parts.length}">\n${part}\n</bill>\n\n${change}\n\n` +
+            `From this part of the bill, note only what helps explain the amendment: what the places it changes now say, ` +
+            `and provisions it refers to. If nothing here is relevant, reply "Nothing relevant."`,
+        ),
+      );
+    }
+    material = `<bill_notes>\n${notes.join("\n\n")}\n</bill_notes>\n\n${change}`;
+  }
+  const guidance = [FOCUS, bill ? null : NO_BILL, fullText ? null : DESCRIPTION_ONLY].filter(Boolean).join("\n");
+  const draft = await ask(`${material}\n\n${guidance}\nSummarize the amendment "${title}".`, AMENDMENT_SCHEMA);
+  const checked = await ask(
+    `${material}\n\n<draft>\n${draft}\n</draft>\n\n${guidance}\n${AMENDMENT_CHECK}`,
+    AMENDMENT_SCHEMA,
+  );
+  return JSON.parse(checked);
 }

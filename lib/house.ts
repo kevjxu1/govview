@@ -110,21 +110,29 @@ function isoDate(date: string, time = "00:00"): string {
   return `${year}-${String(monthNumber).padStart(2, "0")}-${day.padStart(2, "0")}T${time}`;
 }
 
-const LIST_API = "https://api.congress.gov/v3/house-vote";
+const API = "https://api.congress.gov/v3";
 const PAGE_SIZE = 250;
+
+/** One Congress.gov API request. Returns null for "not found" when that is allowed. */
+export async function congressApi(path: string, { allow404 = false } = {}): Promise<any> {
+  // Sent as a header so the key never appears in an address or error message.
+  const headers = { "X-Api-Key": process.env.CONGRESS_API_KEY || "DEMO_KEY" };
+  const url = `${API}/${path}${path.includes("?") ? "&" : "?"}format=json`;
+  const body = await fetchText(url, { allow404, headers });
+  return body === null ? null : JSON.parse(body);
+}
+
+export const congressOf = (year: number) => Math.floor((year - 1789) / 2) + 1;
 
 /** Every roll call Congress.gov lists for one year, newest first. The API does not return them in that order. */
 export async function listRollCalls(year: number, { allow404 = false } = {}) {
-  const congress = Math.floor((year - 1789) / 2) + 1;
+  const congress = congressOf(year);
   const session = year % 2 ? 1 : 2;
-  // Sent as a header so the key never appears in an address or error message.
-  const headers = { "X-Api-Key": process.env.CONGRESS_API_KEY || "DEMO_KEY" };
   const calls: { roll: number; url: string }[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const page = `${LIST_API}/${congress}/${session}?format=json&limit=${PAGE_SIZE}&offset=${offset}`;
-    const body = await fetchText(page, { allow404, headers });
-    if (body === null) break;
-    const data = JSON.parse(body);
+    const page = `house-vote/${congress}/${session}?limit=${PAGE_SIZE}&offset=${offset}`;
+    const data = await congressApi(page, { allow404 });
+    if (data === null) break;
     if (!Array.isArray(data.houseRollCallVotes)) {
       throw codedError("NO_VOTE_LIST", "Congress.gov did not return a vote list");
     }

@@ -1,13 +1,15 @@
 import Link from "next/link";
 import type { RollCallCard } from "../lib/db.ts";
 import { explainRollCall } from "../lib/explain.ts";
+import { kindLabel } from "../lib/kind.ts";
 import { OFFICIAL_SOURCE } from "../lib/summary-text.ts";
-import { formatDate, PartyTable, SourceLink, Tally } from "./parts.tsx";
+import { formatDate, isWaiting, PartyTable, SourceLink, Tally } from "./parts.tsx";
 
 export function Card({ rollCall }: { rollCall: RollCallCard }) {
   return (
     <article>
       <p className="muted">
+        <span className="badge">{kindLabel(rollCall.legisNum, rollCall.isAmendment)}</span>
         {formatDate(rollCall.votedAt)} · Roll call {rollCall.roll} · {rollCall.legisNum}
       </p>
       <h2>
@@ -23,7 +25,7 @@ export function Card({ rollCall }: { rollCall: RollCallCard }) {
         </p>
       ) : (
         <p className="muted">
-          {rollCall.status === "pending" ? "Summary pending. " : ""}
+          {isWaiting(rollCall.status) ? "Summary pending. " : ""}
           {rollCall.note}
         </p>
       )}

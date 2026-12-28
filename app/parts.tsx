@@ -9,6 +9,8 @@ export const formatDate = (value: string) =>
     year: "numeric",
   });
 
+export const isWaiting = (status: string) => status === "pending" || status === "queued";
+
 export function Tally({ rollCall }: { rollCall: RollCallCard }) {
   return (
     <div className="tally">

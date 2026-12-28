@@ -38,6 +38,18 @@ Command-line scripts print to the screen instead. So do startup messages, and Ne
 
 Next.js offers no request hook, so requests are observed through Node's `http.server.*` diagnostics channels, which are experimental: run `npm test` after upgrading Node. Requests that arrive while the server is starting have no latency, and the last lines before a shutdown may be lost. Add new pages and API routes to `ROUTES` in `lib/server-logging.ts` (a test checks this).
 
+## Amendments
+
+An amendment roll call is summarized as the change it would make (`lib/amendment.ts` finds the texts, `lib/amendment-summary.ts` writes the summary).
+
+- **Which amendment:** Congress.gov's roll call and amendment records.
+- **Its text:** the Congressional Record on GovInfo, else the committee report, else the official description alone. The page says which was used.
+- **The bill before the change:** a replacement draft printed in the Record, else the latest introduced or reported version. Versions that could already include House amendments are never used. If the rule swapped in a draft that can't be found, or the amendment changes a section the text lacks, the amendment is summarized alone and the page says so.
+- **Reading:** the model reads the whole bill; long ones in parts. GovInfo cuts off the largest Record pages inside their closing tables, and the page notes that.
+- Text that isn't posted yet for a vote under a week old is retried at the next refresh.
+
+Every roll call is labeled Amendment, Bill, Joint resolution, Resolution or Other (`lib/kind.ts`).
+
 ## Serving pages
 
 Web pages read through `RollCallReader`, which answers from a cache in the server's memory or loads from the database. Entries expire after one minute, and the least recently used go first beyond `CACHE_MAX_MB` (default 1024). The refresh job reads the database directly.

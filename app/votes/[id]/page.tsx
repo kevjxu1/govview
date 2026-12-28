@@ -2,9 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { explainRollCall } from "../../../lib/explain.ts";
 import type { Choice } from "../../../lib/house.ts";
+import { kindLabel } from "../../../lib/kind.ts";
 import { reader } from "../../../lib/roll-call-reader.ts";
 import { OFFICIAL_SOURCE } from "../../../lib/summary-text.ts";
-import { formatDate, PartyTable, SourceLink, Tally } from "../../parts.tsx";
+import { formatDate, isWaiting, PartyTable, SourceLink, Tally } from "../../parts.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -27,12 +28,16 @@ export default async function RollCallPage({ params }: { params: Promise<{ id: s
         <Link href="/">← All votes</Link>
       </p>
       <p className="muted">
+        <span className="badge">{kindLabel(rollCall.legisNum, rollCall.isAmendment)}</span>
         {formatDate(rollCall.votedAt)} · Roll call {rollCall.roll} · {rollCall.legisNum}
       </p>
       <h1>{rollCall.title}</h1>
       <p>
         <strong>This vote:</strong> {explainRollCall(rollCall)}
       </p>
+      {rollCall.isAmendment && (
+        <p className="notice">A yea on this amendment is not a yea on the bill.</p>
+      )}
       <p className="muted">Official question: {rollCall.question}. Passing the House alone does not make a bill law.</p>
       <Tally rollCall={rollCall} />
 
@@ -72,7 +77,7 @@ export default async function RollCallPage({ params }: { params: Promise<{ id: s
             )}
           </>
         ) : (
-          <p className="notice">{rollCall.status === "pending" ? "Summary pending. " : ""}{rollCall.note}</p>
+          <p className="notice">{isWaiting(rollCall.status) ? "Summary pending. " : ""}{rollCall.note}</p>
         )}
         <p>
           <SourceLink rollCall={rollCall} />

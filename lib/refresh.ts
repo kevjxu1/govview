@@ -1,3 +1,5 @@
+import { createSources } from "./amendment.ts";
+import { amendmentState } from "./amendment-summary.ts";
 import {
   billPage,
   billRef,
@@ -22,7 +24,7 @@ import { PARTIAL_NOTE } from "./schema.ts";
 import { aiConfig, EDITS_ONLY, isLongText, isPartialText, summarize, summaryKey } from "./summarize.ts";
 import { formatSummary, OFFICIAL_SOURCE } from "./summary-text.ts";
 
-async function summaryState(rollCall: ListedRollCall): Promise<SummaryState> {
+export async function summaryState(rollCall: ListedRollCall): Promise<SummaryState> {
   const bill = billRef(rollCall.legisNum, rollCall.congress);
   const state: SummaryState = {
     status: "none",
@@ -32,9 +34,6 @@ async function summaryState(rollCall: ListedRollCall): Promise<SummaryState> {
     versionLabel: null,
   };
   if (!bill) return state;
-  if (rollCall.isAmendment) {
-    return { ...state, note: "This vote was on an amendment. GovView does not fetch amendment text yet." };
-  }
 
   const status = await fetchText(billStatusUrl(bill), { allow404: true });
   const versions = status ? parseVersions(status) : [];
@@ -116,10 +115,17 @@ async function run(log: (message: string) => void, now: Date) {
   const ids = new Set([...fetched.ids, ...(await pendingIds())]);
   const found = await Promise.all([...ids].map((id) => getRollCall(id)));
   // Newest first, so readers see recent summaries soonest when catching up.
-  const stored = found.map((result) => result!.rollCall).sort((a, b) => b.year - a.year || b.roll - a.roll);
+  // Queued ones belong to a backfill that is under way.
+  const stored = found
+    .map((result) => result!.rollCall)
+    .filter((rollCall) => rollCall.status !== "queued")
+    .sort((a, b) => b.year - a.year || b.roll - a.roll);
+  const sources = createSources();
   for (const rollCall of stored) {
     try {
-      const state = await summaryState(rollCall);
+      const state = rollCall.isAmendment
+        ? await amendmentState(rollCall, sources, now)
+        : await summaryState(rollCall);
       await setSummaryState(rollCall.id, state);
       const { year, roll, legisNum } = rollCall;
       log(`Roll ${roll} ${legisNum}: ${state.status}${state.versionLabel ? ` (${state.versionLabel})` : ""}`);
