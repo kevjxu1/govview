@@ -16,6 +16,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <header>
           <Link href="/" className="brand">GovView</Link>
+          <nav aria-label="Main">
+            <Link href="/">Votes</Link>
+            <Link href="/members">Representatives</Link>
+          </nav>
           <span>Currently covering U.S. House votes</span>
         </header>
         <main>{children}</main>

@@ -24,6 +24,14 @@ const SCHEMA = `
     roll_call_id TEXT NOT NULL REFERENCES roll_calls (id), member_id TEXT NOT NULL, name TEXT NOT NULL,
     party TEXT NOT NULL, state TEXT NOT NULL, choice TEXT NOT NULL, PRIMARY KEY (roll_call_id, member_id)
   );
+  CREATE TABLE IF NOT EXISTS member_congresses (
+    member_id TEXT NOT NULL, congress INTEGER NOT NULL, name TEXT NOT NULL, party TEXT NOT NULL,
+    state TEXT NOT NULL, last_vote TEXT NOT NULL, PRIMARY KEY (member_id, congress)
+  );
+  CREATE TABLE IF NOT EXISTS members (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, sort_name TEXT NOT NULL, state_name TEXT, district INTEGER,
+    photo_url TEXT, photo_credit TEXT
+  );
   CREATE TABLE IF NOT EXISTS summaries (
     key TEXT PRIMARY KEY, content TEXT NOT NULL, source_url TEXT, generated_at DATETIME, generated_by TEXT NOT NULL
   );
@@ -34,6 +42,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS roll_calls_recent ON roll_calls (voted_at DESC, roll DESC);
   CREATE INDEX IF NOT EXISTS roll_calls_contested ON roll_calls (${CLOSENESS}, voted_at DESC, roll DESC);
   CREATE INDEX IF NOT EXISTS roll_calls_least_contested ON roll_calls (${CLOSENESS} DESC, voted_at DESC, roll DESC);
+  CREATE INDEX IF NOT EXISTS member_votes_member ON member_votes (member_id, roll_call_id);
 `;
 
 // PostgreSQL has no DATETIME type. New databases there need only the current tables, never conversion.

@@ -1,5 +1,6 @@
 import { getMeta } from "./db.ts";
 import { errorCode, serverLog } from "./log.ts";
+import { ensureMembers } from "./members.ts";
 import { refresh } from "./refresh.ts";
 
 const EVERY = 12 * 60 * 60 * 1000;
@@ -21,5 +22,7 @@ export function startSchedule(): void {
     }
   };
   state.govviewSchedule = setInterval(refreshIfDue, CHECK);
-  void refreshIfDue();
+  void ensureMembers()
+    .catch((error) => serverLog()?.error({ code: errorCode(error), step: "members" }, "representative refresh failed"))
+    .then(refreshIfDue);
 }

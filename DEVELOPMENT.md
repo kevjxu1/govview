@@ -50,8 +50,14 @@ An amendment roll call is summarized as the change it would make (`lib/amendment
 
 Every roll call is labeled Amendment, Bill, Joint resolution, Resolution or Other (`lib/kind.ts`).
 
+## Representatives
+
+`/members` lists everyone in the saved votes; `/members/{id}` shows one person's votes, using the official Bioguide ID. `member_congresses` holds each person's party and state per Congress and is updated as votes are saved. `members` holds names, districts and photos from Congress.gov, refreshed every 12 hours and at startup when someone is missing.
+
+"Against own party" means voting yea while most of their party voted nay, or the reverse. Ties, "present" and independents don't count.
+
 ## Serving pages
 
 Web pages read through `RollCallReader`, which answers from a cache in the server's memory or loads from the database. Entries expire after one minute, and the least recently used go first beyond `CACHE_MAX_MB` (default 1024). The refresh job reads the database directly.
 
-The list is paged: `GET /api/roll-calls?sort=recent|contested|least-contested&limit=20&cursor=...` returns `items` and `nextCursor`. `limit` is at most 200. Pass `nextCursor` back to get the following page.
+The list is paged: `GET /api/roll-calls?sort=recent|contested|least-contested&limit=20&cursor=...` returns `items` and `nextCursor`. `limit` is at most 200. Pass `nextCursor` back to get the following page. `GET /api/members/{id}/votes` works the same way, plus `filter=all|missed|against`.

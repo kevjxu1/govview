@@ -1,7 +1,7 @@
 import { ByteLruCache } from "./cache/byte-lru.ts";
 import { CacheAside } from "./cache/cache-aside.ts";
-import { getMeta, getRollCall, listPage } from "./db.ts";
-import type { Page, StoredRollCall } from "./db.ts";
+import { getMember, getMeta, getRollCall, listMembers, listPage } from "./db.ts";
+import type { Member, Page, Scope, StoredRollCall } from "./db.ts";
 import type { MemberVote } from "./house.ts";
 import { encodeCursor } from "./pagination.ts";
 import type { Cursor, Sort } from "./pagination.ts";
@@ -17,13 +17,22 @@ export class RollCallReader {
     this.#cache = cache;
   }
 
-  async list(sort: Sort, limit: number, after?: Cursor): Promise<Page> {
-    const key = `list:${sort}:${limit}:${after ? encodeCursor(sort, after) : ""}`;
-    return (await this.#cache.getOrLoad(key, () => listPage(sort, limit, after)))!;
+  async list(sort: Sort, limit: number, after?: Cursor, scope: Scope = {}): Promise<Page> {
+    const { member = "", filter = "all" } = scope;
+    const key = `list:${member}:${filter}:${sort}:${limit}:${after ? encodeCursor(sort, after) : ""}`;
+    return (await this.#cache.getOrLoad(key, () => listPage(sort, limit, after, scope)))!;
   }
 
   detail(id: string): Promise<{ rollCall: StoredRollCall; members: MemberVote[] } | null> {
     return this.#cache.getOrLoad(`roll:${id}`, () => getRollCall(id));
+  }
+
+  async members(): Promise<Member[]> {
+    return (await this.#cache.getOrLoad("members", listMembers))!;
+  }
+
+  member(id: string): Promise<(Member & { votes: number; since: string }) | null> {
+    return this.#cache.getOrLoad(`member:${id}`, () => getMember(id));
   }
 
   /** When the data was last refreshed, and whether that refresh was incomplete. */

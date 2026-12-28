@@ -19,6 +19,7 @@ import { getRollCall, getSummary, pendingIds, saveSummary, setMeta, setSummarySt
 import type { ListedRollCall, SummaryState } from "./db.ts";
 import { fetchText } from "./http.ts";
 import { errorCode, serverLog } from "./log.ts";
+import { refreshMembers } from "./members.ts";
 import { fetchRollCalls } from "./resume.ts";
 import { PARTIAL_NOTE } from "./schema.ts";
 import { aiConfig, EDITS_ONLY, isLongText, isPartialText, summarize, summaryKey } from "./summarize.ts";
@@ -112,6 +113,11 @@ async function run(log: (message: string) => void, now: Date) {
   await setMeta("last_error", fetched.incomplete ? new Date().toISOString() : "");
 
   const { added, errors } = fetched;
+  // Names and photos are extras, so a failure here neither holds up the summaries nor counts against the votes.
+  await refreshMembers().catch((error) => {
+    log(`Representatives could not be refreshed: ${(error as Error).message}`);
+    serverLog()?.error({ code: errorCode(error), step: "members" }, "representative refresh failed");
+  });
   const ids = new Set([...fetched.ids, ...(await pendingIds())]);
   const found = await Promise.all([...ids].map((id) => getRollCall(id)));
   // Newest first, so readers see recent summaries soonest when catching up.

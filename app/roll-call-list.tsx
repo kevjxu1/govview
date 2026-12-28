@@ -3,17 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Page } from "../lib/db.ts";
 import { PAGE_SIZE } from "../lib/pagination.ts";
-import type { Sort } from "../lib/pagination.ts";
 import { Card } from "./roll-call-card.tsx";
 
 // Lasts as long as the browser tab, so coming back to the list keeps what was already loaded.
-const remembered = new Map<Sort, { firstIds: string; page: Page }>();
+const remembered = new Map<string, { firstIds: string; page: Page }>();
 
-/** Shows the first page from the server and loads the following ones as the reader nears the end. */
-export function RollCallList({ sort, first }: { sort: Sort; first: Page }) {
+/**
+ * Shows the first page from the server and loads the following ones from `url` as the reader nears the end.
+ * `voter` names the representative on their own page.
+ */
+export function RollCallList({ url, first, voter }: { url: string; first: Page; voter?: string }) {
   const firstIds = first.items.map((item) => item.id).join();
   const [page, setPage] = useState<Page>(() => {
-    const saved = remembered.get(sort);
+    const saved = remembered.get(url);
     if (saved?.firstIds !== firstIds) return first;
     return { ...saved.page, items: [...first.items, ...saved.page.items.slice(first.items.length)] };
   });
@@ -28,8 +30,11 @@ export function RollCallList({ sort, first }: { sort: Sort; first: Page }) {
     setLoading(true);
     setFailed(false);
     try {
-      const params = new URLSearchParams({ sort, limit: String(PAGE_SIZE), cursor: page.nextCursor });
-      const response = await fetch(`/api/roll-calls?${params}`);
+      const [path, query] = url.split("?");
+      const params = new URLSearchParams(query);
+      params.set("limit", String(PAGE_SIZE));
+      params.set("cursor", page.nextCursor);
+      const response = await fetch(`${path}?${params}`);
       if (!response.ok) throw new Error(`Request failed with ${response.status}`);
       const next: Page = await response.json();
       setPage((current) => {
@@ -43,11 +48,11 @@ export function RollCallList({ sort, first }: { sort: Sort; first: Page }) {
       busy.current = false;
       setLoading(false);
     }
-  }, [sort, page.nextCursor]);
+  }, [url, page.nextCursor]);
 
   useEffect(() => {
-    remembered.set(sort, { firstIds, page });
-  }, [sort, firstIds, page]);
+    remembered.set(url, { firstIds, page });
+  }, [url, firstIds, page]);
 
   // A failed load waits for the button instead of retrying on every scroll.
   useEffect(() => {
@@ -65,13 +70,13 @@ export function RollCallList({ sort, first }: { sort: Sort; first: Page }) {
   return (
     <>
       {page.items.map((rollCall) => (
-        <Card key={rollCall.id} rollCall={rollCall} />
+        <Card key={rollCall.id} rollCall={rollCall} voter={voter} />
       ))}
       <div ref={end} />
       <p className="muted" role="status">
         {loading && "Loading more…"}
         {failed && "Couldn't load more."}
-        {!page.nextCursor && page.items.length > 0 && "You've reached the end."}
+        {!page.nextCursor && (page.items.length > 0 ? "You've reached the end." : "No votes match.")}
       </p>
       {page.nextCursor && !loading && (
         <button type="button" onClick={() => void loadMore()}>

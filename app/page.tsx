@@ -44,7 +44,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
       {failed && (
         <p className="notice">The latest update was incomplete, so some votes may be missing.</p>
       )}
-      <RollCallList key={sort} sort={sort} first={first} />
+      <RollCallList key={sort} url={`/api/roll-calls?sort=${sort}`} first={first} />
     </>
   );
 }

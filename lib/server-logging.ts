@@ -7,7 +7,15 @@ import { logDirectory, maintainLogs, openLogDestination, scheduleLogMaintenance 
 import { errorCode, serverLog, setServerLog } from "./log.ts";
 
 // Every page and API route, plus Next.js's scripts and styles. A test compares this with the app folder.
-const ROUTES = ["/", "/votes/[id]", "/api/roll-calls", "/_next/static/[...path]"];
+const ROUTES = [
+  "/",
+  "/votes/[id]",
+  "/members",
+  "/members/[id]",
+  "/api/roll-calls",
+  "/api/members/[id]/votes",
+  "/_next/static/[...path]",
+];
 const PATTERNS = ROUTES.map((route) => ({
   route,
   pattern: new RegExp(`^${route.replace(/\[\.\.\.\w+\]/g, ".+").replace(/\[\w+\]/g, "[^/]+")}$`),

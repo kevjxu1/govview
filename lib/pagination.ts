@@ -2,6 +2,14 @@
 
 export type Sort = "recent" | "contested" | "least-contested";
 
+/** Which of one representative's votes to show. */
+export type Filter = "all" | "missed" | "against";
+
+export function parseFilter(value: string | null): Filter | null {
+  if (value === null || value === "all") return "all";
+  return value === "missed" || value === "against" ? value : null;
+}
+
 /** The last item of a page: its timestamp and id, plus its closeness when sorting by that. */
 export type Cursor = { votedAt: string; id: string; closeness?: number };
 
@@ -12,6 +20,9 @@ export function parseSort(value: string | null): Sort | null {
   if (value === null || value === "recent") return "recent";
   return value === "contested" || value === "least-contested" ? value : null;
 }
+
+/** A representative's permanent official ID (Bioguide ID), or null for anything else. */
+export const parseMemberId = (value: string) => (/^[A-Z]\d{6}$/.test(value) ? value : null);
 
 /** Returns null for anything that is not a positive whole number. Larger requests are cut to the maximum. */
 export function parseLimit(value: string | null): number | null {

@@ -2,7 +2,7 @@ import type { Database, Query } from "./connection.ts";
 import { database } from "./connection.ts";
 import type { MemberVote, PartyVote, RollCall } from "./house.ts";
 import { encodeCursor } from "./pagination.ts";
-import type { Cursor, Sort } from "./pagination.ts";
+import type { Cursor, Filter, Sort } from "./pagination.ts";
 import { CLOSENESS } from "./schema.ts";
 import { parseSummary } from "./summary-text.ts";
 import type { ParsedSummary } from "./summary-text.ts";
@@ -23,7 +23,7 @@ export type StoredRollCall = Omit<RollCall, "members"> & SummaryState & { summar
 
 export type ListedRollCall = Omit<StoredRollCall, "description">;
 
-/** What one entry in the front page list shows. */
+/** What one entry in a list of roll calls shows. */
 export type RollCallCard = Pick<
   StoredRollCall,
   | "id"
@@ -42,17 +42,21 @@ export type RollCallCard = Pick<
   | "sourceUrl"
   | "versionLabel"
   | "parties"
-> & { summary: { short: string; generatedBy: string } | null };
+> & {
+  summary: { short: string; generatedBy: string } | null;
+  /** In a representative's list: how they voted, and their party at the time. */
+  member?: { choice: MemberVote["choice"]; party: string };
+};
 
 export type Page = { items: RollCallCard[]; nextCursor: string | null };
 
 const query: Query = async (sql, params) => (await database()).query(sql, params);
 const transaction: Database["transaction"] = async (work) => (await database()).transaction(work);
 
-async function insertRows(run: Query, table: string, rows: unknown[][]): Promise<void> {
+async function insertRows(run: Query, table: string, rows: unknown[][], onConflict = ""): Promise<void> {
   if (!rows.length) return;
   const row = `(${rows[0].map(() => "?")})`;
-  await run(`INSERT INTO ${table} VALUES ${rows.map(() => row)}`, rows.flat());
+  await run(`INSERT INTO ${table} VALUES ${rows.map(() => row)} ${onConflict}`, rows.flat());
 }
 
 /** `status` applies only when the roll call is new; saving it again keeps what it had. */
@@ -96,6 +100,15 @@ export async function saveRollCall(rollCall: RollCall, status?: SummaryStatus): 
       run,
       "member_votes",
       rollCall.members.map((m) => [rollCall.id, m.id, m.name, m.party, m.state, m.choice]),
+    );
+    // Party and name as of each member's latest vote in the Congress.
+    await insertRows(
+      run,
+      "member_congresses",
+      rollCall.members.map((m) => [m.id, rollCall.congress, m.name, m.party, m.state, rollCall.votedAt]),
+      `ON CONFLICT (member_id, congress) DO UPDATE SET name = excluded.name, party = excluded.party,
+         state = excluded.state, last_vote = excluded.last_vote
+       WHERE excluded.last_vote >= member_congresses.last_vote`,
     );
   });
 }
@@ -161,28 +174,47 @@ const CARD_COLUMNS = `
   v.status, v.note, v.source_url AS "sourceUrl", v.version_label AS "versionLabel",
   s.content, s.generated_by AS "generatedBy"`;
 
+const PARTY_NAME = `CASE mv.party WHEN 'R' THEN 'Republican' WHEN 'D' THEN 'Democratic' END`;
+// Voted yea while most of their party voted nay, or the reverse. Ties and independents never match.
+const AGAINST_PARTY = `mv.choice IN ('yes', 'no') AND EXISTS (
+  SELECT 1 FROM party_votes p WHERE p.roll_call_id = v.id AND p.party = ${PARTY_NAME}
+    AND ((mv.choice = 'yes' AND p.no_count > p.yes_count) OR (mv.choice = 'no' AND p.yes_count > p.no_count)))`;
+
+/** Narrows the list to one representative's votes. */
+export type Scope = { member?: string; filter?: Filter };
+
 /** One page of the list, newest, most contested or least contested first, starting after the cursor. */
-export async function listPage(sort: Sort, limit: number, after?: Cursor): Promise<Page> {
+export async function listPage(sort: Sort, limit: number, after?: Cursor, scope: Scope = {}): Promise<Page> {
   const params: unknown[] = [];
-  let where = "";
+  const conditions: string[] = [];
+  const { member, filter = "all" } = scope;
+  if (member) {
+    conditions.push("mv.member_id = ?");
+    params.push(member);
+    if (filter === "missed") conditions.push("mv.choice = 'not_voting'");
+    if (filter === "against") conditions.push(AGAINST_PARTY);
+  }
   if (after) {
     const older = "(v.voted_at, v.roll) < (?, ?)";
     const position = [after.votedAt, Number(after.id.split("-").pop())];
     if (sort === "recent") {
-      where = `WHERE ${older}`;
+      conditions.push(older);
       params.push(...position);
     } else {
       const beyond = sort === "contested" ? ">" : "<";
-      where = `WHERE ${CLOSENESS} ${beyond} ? OR (${CLOSENESS} = ? AND ${older})`;
+      conditions.push(`(${CLOSENESS} ${beyond} ? OR (${CLOSENESS} = ? AND ${older}))`);
       params.push(after.closeness, after.closeness, ...position);
     }
   }
   const newest = "v.voted_at DESC, v.roll DESC";
   const byCloseness = sort === "contested" ? CLOSENESS : `${CLOSENESS} DESC`;
   const order = sort === "recent" ? newest : `${byCloseness}, ${newest}`;
+  const columns = member ? `${CARD_COLUMNS}, mv.choice, mv.party AS "memberParty"` : CARD_COLUMNS;
+  const from = member ? `${FROM} JOIN member_votes mv ON mv.roll_call_id = v.id` : FROM;
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   // One extra row shows whether another page follows.
   const rows = await query(
-    `SELECT ${CARD_COLUMNS}, ${CLOSENESS} AS "closeness" ${FROM} ${where} ORDER BY ${order} LIMIT ?`,
+    `SELECT ${columns}, ${CLOSENESS} AS "closeness" ${from} ${where} ORDER BY ${order} LIMIT ?`,
     [...params, limit + 1],
   );
   const shown = rows.slice(0, limit);
@@ -194,17 +226,97 @@ export async function listPage(sort: Sort, limit: number, after?: Cursor): Promi
   );
   const last = shown[shown.length - 1];
   return {
-    items: shown.map(({ content, generatedBy, isAmendment, closeness, ...row }) => ({
-      ...(row as Omit<RollCallCard, "isAmendment" | "parties" | "summary">),
+    items: shown.map(({ content, generatedBy, isAmendment, closeness, choice, memberParty, ...row }) => ({
+      ...(row as Omit<RollCallCard, "isAmendment" | "parties" | "summary" | "member">),
       isAmendment: Boolean(isAmendment),
       parties: parties.get(row.id) ?? [],
       summary: content ? { short: parseSummary(content).short, generatedBy } : null,
+      ...(choice && { member: { choice, party: memberParty } }),
     })),
     nextCursor:
       rows.length > limit
         ? encodeCursor(sort, { votedAt: last.votedAt, id: last.id, closeness: Number(last.closeness) })
         : null,
   };
+}
+
+/** A representative as the list and their own page show them. Party and state are from their latest vote. */
+export type Member = {
+  id: string;
+  name: string;
+  sortName: string;
+  party: string;
+  state: string;
+  stateName: string | null;
+  district: number | null;
+  photoUrl: string | null;
+  photoCredit: string | null;
+};
+
+const MEMBER_COLUMNS = `
+  mc.member_id AS id, COALESCE(m.name, mc.name) AS name, COALESCE(m.sort_name, mc.name) AS "sortName",
+  mc.party, mc.state, m.state_name AS "stateName", m.district, m.photo_url AS "photoUrl",
+  m.photo_credit AS "photoCredit"
+  FROM member_congresses mc LEFT JOIN members m ON m.id = mc.member_id`;
+const LATEST_CONGRESS = "mc.congress = (SELECT MAX(x.congress) FROM member_congresses x WHERE x.member_id = mc.member_id)";
+
+const bySortName = (a: Member, b: Member) => a.sortName.localeCompare(b.sortName, "en") || a.id.localeCompare(b.id);
+
+export async function listMembers(): Promise<Member[]> {
+  return ((await query(`SELECT ${MEMBER_COLUMNS} WHERE ${LATEST_CONGRESS}`)) as Member[]).sort(bySortName);
+}
+
+/** One representative, with how many of their votes are saved and since when. */
+export async function getMember(id: string): Promise<(Member & { votes: number; since: string }) | null> {
+  const [member] = await query(`SELECT ${MEMBER_COLUMNS} WHERE mc.member_id = ? AND ${LATEST_CONGRESS}`, [id]);
+  if (!member) return null;
+  const [saved] = await query(
+    `SELECT COUNT(*) AS votes, MIN(v.voted_at) AS since
+     FROM member_votes mv JOIN roll_calls v ON v.id = mv.roll_call_id WHERE mv.member_id = ?`,
+    [id],
+  );
+  return { ...member, votes: Number(saved.votes), since: saved.since };
+}
+
+/** Fills `member_congresses` from votes saved before the table existed. */
+export async function fillMemberCongresses(): Promise<void> {
+  await query(`
+    INSERT INTO member_congresses (member_id, congress, name, party, state, last_vote)
+    SELECT member_id, congress, name, party, state, voted_at FROM (
+      SELECT mv.member_id, v.congress, mv.name, mv.party, mv.state, v.voted_at,
+        ROW_NUMBER() OVER (PARTITION BY mv.member_id, v.congress ORDER BY v.voted_at DESC, v.roll DESC) AS nth
+      FROM member_votes mv JOIN roll_calls v ON v.id = mv.roll_call_id
+    ) AS latest
+    WHERE nth = 1
+    ON CONFLICT (member_id, congress) DO NOTHING`);
+}
+
+export async function savedCongresses(): Promise<number[]> {
+  const rows = await query("SELECT DISTINCT congress FROM roll_calls ORDER BY congress DESC");
+  return rows.map((row) => Number(row.congress));
+}
+
+/** True if someone who has voted has no profile yet. */
+export async function membersMissingProfiles(): Promise<boolean> {
+  const rows = await query(
+    "SELECT 1 FROM member_congresses mc LEFT JOIN members m ON m.id = mc.member_id WHERE m.id IS NULL LIMIT 1",
+  );
+  return rows.length > 0;
+}
+
+export type Profile = Pick<Member, "id" | "name" | "sortName" | "stateName" | "district" | "photoUrl" | "photoCredit">;
+
+export async function saveProfiles(profiles: Profile[]): Promise<void> {
+  await transaction(async (run) => {
+    await insertRows(
+      run,
+      "members",
+      profiles.map((p) => [p.id, p.name, p.sortName, p.stateName, p.district, p.photoUrl, p.photoCredit]),
+      `ON CONFLICT (id) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name,
+         state_name = excluded.state_name, district = excluded.district, photo_url = excluded.photo_url,
+         photo_credit = excluded.photo_credit`,
+    );
+  });
 }
 
 export async function getRollCall(id: string): Promise<{ rollCall: StoredRollCall; members: MemberVote[] } | null> {

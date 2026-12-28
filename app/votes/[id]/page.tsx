@@ -107,7 +107,10 @@ export default async function RollCallPage({ params }: { params: Promise<{ id: s
               <ul className="members">
                 {group.map((m) => (
                   <li key={m.id}>
-                    {m.name} <span className={`party ${m.party}`}>{m.party}-{m.state}</span>
+                    <Link href={`/members/${m.id}`} prefetch={false}>
+                      {m.name}
+                    </Link>{" "}
+                    <span className={`party ${m.party}`}>{m.party}-{m.state}</span>
                   </li>
                 ))}
               </ul>
