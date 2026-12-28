@@ -1,4 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
+import { congressOf } from "./congress.ts";
 import { fetchText } from "./http.ts";
 import { codedError } from "./log.ts";
 
@@ -121,8 +122,6 @@ export async function congressApi(path: string, { allow404 = false } = {}): Prom
   const body = await fetchText(url, { allow404, headers });
   return body === null ? null : JSON.parse(body);
 }
-
-export const congressOf = (year: number) => Math.floor((year - 1789) / 2) + 1;
 
 /** Every roll call Congress.gov lists for one year, newest first. The API does not return them in that order. */
 export async function listRollCalls(year: number, { allow404 = false } = {}) {

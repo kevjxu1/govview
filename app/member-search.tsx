@@ -8,7 +8,7 @@ import { MemberPhoto, placeName, partyName } from "./member-parts.tsx";
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** The list of representatives, narrowed as the reader types a name or picks a state. */
-export function MemberSearch({ members }: { members: Member[] }) {
+export function MemberSearch({ members, congress }: { members: Member[]; congress?: string }) {
   const [name, setName] = useState("");
   const [state, setState] = useState("");
   const states = [...new Map(members.map((m) => [m.state, m.stateName ?? m.state]))].sort((a, b) =>
@@ -44,7 +44,7 @@ export function MemberSearch({ members }: { members: Member[] }) {
       <ul className="directory">
         {shown.map((m) => (
           <li key={m.id}>
-            <Link href={`/members/${m.id}`} prefetch={false}>
+            <Link href={`/members/${m.id}${congress ? `?congress=${congress}` : ""}`} prefetch={false}>
               <MemberPhoto member={m} />
               <span>
                 <strong>{m.name}</strong>

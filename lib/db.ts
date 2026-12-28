@@ -180,14 +180,18 @@ const AGAINST_PARTY = `mv.choice IN ('yes', 'no') AND EXISTS (
   SELECT 1 FROM party_votes p WHERE p.roll_call_id = v.id AND p.party = ${PARTY_NAME}
     AND ((mv.choice = 'yes' AND p.no_count > p.yes_count) OR (mv.choice = 'no' AND p.yes_count > p.no_count)))`;
 
-/** Narrows the list to one representative's votes. */
-export type Scope = { member?: string; filter?: Filter };
+/** Narrows the list to one Congress, to one representative's votes, or both. */
+export type Scope = { congress?: number; member?: string; filter?: Filter };
 
 /** One page of the list, newest, most contested or least contested first, starting after the cursor. */
 export async function listPage(sort: Sort, limit: number, after?: Cursor, scope: Scope = {}): Promise<Page> {
   const params: unknown[] = [];
   const conditions: string[] = [];
-  const { member, filter = "all" } = scope;
+  const { congress, member, filter = "all" } = scope;
+  if (congress) {
+    conditions.push("v.congress = ?");
+    params.push(congress);
+  }
   if (member) {
     conditions.push("mv.member_id = ?");
     params.push(member);
@@ -262,20 +266,30 @@ const LATEST_CONGRESS = "mc.congress = (SELECT MAX(x.congress) FROM member_congr
 
 const bySortName = (a: Member, b: Member) => a.sortName.localeCompare(b.sortName, "en") || a.id.localeCompare(b.id);
 
-export async function listMembers(): Promise<Member[]> {
-  return ((await query(`SELECT ${MEMBER_COLUMNS} WHERE ${LATEST_CONGRESS}`)) as Member[]).sort(bySortName);
+/** Everyone who voted in the Congress, or in any if none is given. */
+export async function listMembers(congress?: number): Promise<Member[]> {
+  const rows = congress
+    ? await query(`SELECT ${MEMBER_COLUMNS} WHERE mc.congress = ?`, [congress])
+    : await query(`SELECT ${MEMBER_COLUMNS} WHERE ${LATEST_CONGRESS}`);
+  return (rows as Member[]).sort(bySortName);
 }
 
-/** One representative, with how many of their votes are saved and since when. */
-export async function getMember(id: string): Promise<(Member & { votes: number; since: string }) | null> {
+/** One Congress of a representative's service, as far as votes are saved. */
+export type Term = { congress: number; party: string; state: string; votes: number; since: string };
+
+/** One representative, with their terms newest first. Party and state are from the latest vote. */
+export async function getMember(id: string): Promise<(Member & { terms: Term[] }) | null> {
   const [member] = await query(`SELECT ${MEMBER_COLUMNS} WHERE mc.member_id = ? AND ${LATEST_CONGRESS}`, [id]);
   if (!member) return null;
-  const [saved] = await query(
-    `SELECT COUNT(*) AS votes, MIN(v.voted_at) AS since
-     FROM member_votes mv JOIN roll_calls v ON v.id = mv.roll_call_id WHERE mv.member_id = ?`,
+  const terms = await query(
+    `SELECT v.congress, mc.party, mc.state, COUNT(*) AS votes, MIN(v.voted_at) AS since
+     FROM member_votes mv
+     JOIN roll_calls v ON v.id = mv.roll_call_id
+     JOIN member_congresses mc ON mc.member_id = mv.member_id AND mc.congress = v.congress
+     WHERE mv.member_id = ? GROUP BY v.congress, mc.party, mc.state ORDER BY v.congress DESC`,
     [id],
   );
-  return { ...member, votes: Number(saved.votes), since: saved.since };
+  return { ...member, terms: terms.map((term) => ({ ...term, votes: Number(term.votes) })) };
 }
 
 /** Fills `member_congresses` from votes saved before the table existed. */

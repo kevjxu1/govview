@@ -1,38 +1,49 @@
 import Link from "next/link";
+import { chooseCongress } from "../lib/congress.ts";
 import { PAGE_SIZE, parseSort } from "../lib/pagination.ts";
 import type { Sort } from "../lib/pagination.ts";
 import { reader } from "../lib/roll-call-reader.ts";
+import { CongressNav } from "./congress-nav.tsx";
 import { RollCallList } from "./roll-call-list.tsx";
 
 export const dynamic = "force-dynamic";
 
-const SORTS: Record<Sort, { href: string; label: string; heading: string; explanation?: string }> = {
-  recent: { href: "/", label: "Most recent", heading: "Latest House votes" },
+const SORTS: Record<Sort, { label: string; heading: string; explanation?: string }> = {
+  recent: { label: "Most recent", heading: "Latest House votes" },
   contested: {
-    href: "/?sort=contested",
     label: "Most contested",
     heading: "Most contested House votes",
     explanation: "Ordered by how close yea and nay were among the stored votes. ",
   },
   "least-contested": {
-    href: "/?sort=least-contested",
     label: "Least contested",
     heading: "Least contested House votes",
     explanation: "Ordered by how far apart yea and nay were among the stored votes, widest gap first. ",
   },
 };
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
-  const sort = parseSort((await searchParams).sort ?? null) ?? "recent";
-  const first = await reader().list(sort, PAGE_SIZE);
+export default async function Home({ searchParams }: { searchParams: Promise<{ sort?: string; congress?: string }> }) {
+  const asked = await searchParams;
+  const sort = parseSort(asked.sort ?? null) ?? "recent";
+  const loaded = await reader().congresses();
+  const congress = chooseCongress(asked.congress, loaded);
+  const first = await reader().list(sort, PAGE_SIZE, undefined, { congress });
   const { updated, failed } = await reader().status();
+  // Once the reader picks a Congress it stays in the address.
+  const address = (to: Sort, from = asked.congress) => {
+    const query = new URLSearchParams();
+    if (to !== "recent") query.set("sort", to);
+    if (from) query.set("congress", from);
+    return query.size ? `/?${query}` : "/";
+  };
 
   return (
     <>
       <h1>{SORTS[sort].heading}</h1>
+      <CongressNav loaded={loaded} chosen={congress} href={(choice) => address(sort, String(choice))} />
       <nav aria-label="Sort votes">
-        {Object.entries(SORTS).map(([value, { href, label }]) => (
-          <Link key={value} href={href} aria-current={sort === value ? "page" : undefined}>{label}</Link>
+        {Object.entries(SORTS).map(([value, { label }]) => (
+          <Link key={value} href={address(value as Sort)} aria-current={sort === value ? "page" : undefined}>{label}</Link>
         ))}
       </nav>
       <p className="muted">
@@ -44,7 +55,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
       {failed && (
         <p className="notice">The latest update was incomplete, so some votes may be missing.</p>
       )}
-      <RollCallList key={sort} url={`/api/roll-calls?sort=${sort}`} first={first} />
+      <RollCallList
+        key={`${sort}:${congress}`}
+        url={`/api/roll-calls?${new URLSearchParams({ sort, congress: String(congress ?? "all") })}`}
+        first={first}
+      />
     </>
   );
 }

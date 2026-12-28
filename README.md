@@ -9,6 +9,7 @@ Plain-language view of the latest and most contested U.S. House votes, to help p
 - Labels each vote as an amendment, bill or resolution.
 - Shows how every member voted.
 - Has a page for each representative: their votes sorted by date or closeness, and filtered to missed votes or votes against their own party.
+- Narrows the lists to one Congress.
 
 ## How it works
 
