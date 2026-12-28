@@ -193,6 +193,26 @@ module useOpenAi 'openai-access.bicep' = {
   }
 }
 
+// The app and the backfill job read the same data with the same access.
+var appEnvironment = [
+  { name: 'PGHOST', value: postgres.properties.fullyQualifiedDomainName }
+  { name: 'PGDATABASE', value: databaseName }
+  // The database role for the app's identity carries the identity's name.
+  { name: 'PGUSER', value: identityName }
+  { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
+  { name: 'AZURE_OPENAI_ENDPOINT', value: openAi.properties.endpoint }
+  { name: 'AZURE_OPENAI_DEPLOYMENT', value: openAiDeployment }
+  { name: 'CONGRESS_API_KEY', secretRef: 'congress-api-key' }
+]
+var appRegistries = [{ server: registry.properties.loginServer, identity: identity.id }]
+var appSecrets = [
+  {
+    name: 'congress-api-key'
+    keyVaultUrl: '${vault.properties.vaultUri}secrets/congress-api-key'
+    identity: identity.id
+  }
+]
+
 resource app 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
   name: 'ca-govview'
   location: location
@@ -207,14 +227,8 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
     configuration: {
       activeRevisionsMode: 'Single'
       ingress: { external: true, targetPort: 3000, allowInsecure: false }
-      registries: [{ server: registry.properties.loginServer, identity: identity.id }]
-      secrets: [
-        {
-          name: 'congress-api-key'
-          keyVaultUrl: '${vault.properties.vaultUri}secrets/congress-api-key'
-          identity: identity.id
-        }
-      ]
+      registries: appRegistries
+      secrets: appSecrets
     }
     template: {
       containers: [
@@ -223,16 +237,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
           image: image
           // Azure pairs 2 GB of memory with 1 vCPU. The app's cache may use up to 1 GB of it.
           resources: { cpu: json('1.0'), memory: '2Gi' }
-          env: [
-            { name: 'PGHOST', value: postgres.properties.fullyQualifiedDomainName }
-            { name: 'PGDATABASE', value: databaseName }
-            // The database role for the app's identity carries the identity's name.
-            { name: 'PGUSER', value: identityName }
-            { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
-            { name: 'AZURE_OPENAI_ENDPOINT', value: openAi.properties.endpoint }
-            { name: 'AZURE_OPENAI_DEPLOYMENT', value: openAiDeployment }
-            { name: 'CONGRESS_API_KEY', secretRef: 'congress-api-key' }
-          ]
+          env: appEnvironment
           volumeMounts: [{ volumeName: 'logs', mountPath: '/var/log/govview' }]
         }
       ]
@@ -247,6 +252,41 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (!empty(image)) {
       ]
       // Exactly one copy: the 12-hour refresh runs inside the app, so it must neither stop nor run twice.
       scale: { minReplicas: 1, maxReplicas: 1 }
+    }
+  }
+  dependsOn: [pullImages, readSecrets, useOpenAi]
+}
+
+// A one-time load of a whole Congress. It runs only when started by hand and costs nothing otherwise.
+resource backfill 'Microsoft.App/jobs@2024-03-01' = if (!empty(image)) {
+  name: 'caj-govview-backfill'
+  location: location
+  tags: tags
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${identity.id}': {} }
+  }
+  properties: {
+    environmentId: environment.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      manualTriggerConfig: { parallelism: 1, replicaCompletionCount: 1 }
+      replicaTimeout: 86400
+      replicaRetryLimit: 3
+      registries: appRegistries
+      secrets: appSecrets
+    }
+    template: {
+      containers: [
+        {
+          name: 'backfill'
+          image: image
+          command: ['node', 'scripts/backfill.ts']
+          resources: { cpu: json('1.0'), memory: '2Gi' }
+          env: concat(appEnvironment, [{ name: 'NODE_OPTIONS', value: '--max-old-space-size=1536' }])
+        }
+      ]
     }
   }
   dependsOn: [pullImages, readSecrets, useOpenAi]

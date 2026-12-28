@@ -13,7 +13,7 @@ export const RECHECK = 10;
 const MAX_FAILURES_IN_A_ROW = 5;
 
 const idOf = ({ year, roll }: Position) => `${year}-house-${roll}`;
-const clerkUrl = ({ year, roll }: Position) =>
+export const clerkUrl = ({ year, roll }: Position) =>
   `https://clerk.house.gov/evs/${year}/roll${String(roll).padStart(3, "0")}.xml`;
 
 // A new year can be missing from the list in early January. At other times "not found" means something broke.

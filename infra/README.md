@@ -25,3 +25,28 @@ az deployment group create -g $group -f infra/main.bicep -p $settings "image=$($
 ```
 
 Anything in Azure can reach the database's sign-in page, because Container Apps has no small fixed set of addresses. Signing in still requires a Microsoft Entra identity with a database role.
+
+## Backfill a Congress
+
+The job `caj-govview-backfill` loads and summarizes every roll call of one Congress (the 119th unless `BACKFILL_CONGRESS` says otherwise). It runs in Azure, so your computer can be off. It only runs when you start it, and deploying `main.bicep` updates its image along with the app's.
+
+It saves all votes first, then summarizes bills, then amendments. It skips amendments if fewer than 70% have both the amendment's text and the bill's. It stops after $25 of AI use (`BACKFILL_MAX_DOLLARS`), counted across restarts. Starting it again does only what is left.
+
+```powershell
+# Optional: double the model's speed limit (thousands of tokens a minute) while it runs.
+$model = "-g", "<openai group>", "-n", "<account>", "--deployment-name", "<deployment>",
+  "--model-name", "gpt-4.1-mini", "--model-version", "2025-04-14", "--model-format", "OpenAI", "--sku-name", "GlobalStandard"
+az cognitiveservices account deployment create @model --sku-capacity 200
+
+az containerapp job start -g rg-govview -n caj-govview-backfill
+
+# Check progress
+az containerapp job execution list -g rg-govview -n caj-govview-backfill -o table
+az containerapp job logs show -g rg-govview -n caj-govview-backfill --container backfill --tail 50
+
+# Stop it, if needed
+az containerapp job stop -g rg-govview -n caj-govview-backfill --job-execution-name <name>
+
+# Restore the speed limit when it is done
+az cognitiveservices account deployment create @model --sku-capacity 100
+```

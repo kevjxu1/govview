@@ -55,7 +55,8 @@ async function insertRows(run: Query, table: string, rows: unknown[][]): Promise
   await run(`INSERT INTO ${table} VALUES ${rows.map(() => row)}`, rows.flat());
 }
 
-export async function saveRollCall(rollCall: RollCall): Promise<void> {
+/** `status` applies only when the roll call is new; saving it again keeps what it had. */
+export async function saveRollCall(rollCall: RollCall, status?: SummaryStatus): Promise<void> {
   const columns = {
     id: rollCall.id,
     chamber: "house",
@@ -77,10 +78,12 @@ export async function saveRollCall(rollCall: RollCall): Promise<void> {
   };
   const names = Object.keys(columns);
   const updates = names.filter((name) => name !== "id").map((name) => `${name} = excluded.${name}`);
+  const inserted = status ? { ...columns, status } : columns;
   await transaction(async (run) => {
     await run(
-      `INSERT INTO roll_calls (${names}) VALUES (${names.map(() => "?")}) ON CONFLICT (id) DO UPDATE SET ${updates}`,
-      Object.values(columns),
+      `INSERT INTO roll_calls (${Object.keys(inserted)}) VALUES (${Object.keys(inserted).map(() => "?")})
+       ON CONFLICT (id) DO UPDATE SET ${updates}`,
+      Object.values(inserted),
     );
     await run("DELETE FROM party_votes WHERE roll_call_id = ?", [rollCall.id]);
     await insertRows(
@@ -246,6 +249,26 @@ export async function latestSaved(count: number): Promise<Position[]> {
 export async function pendingIds(): Promise<string[]> {
   const rows = await query("SELECT id FROM roll_calls WHERE status = 'pending' ORDER BY year DESC, roll DESC");
   return rows.map((row) => row.id);
+}
+
+/** Roll calls a backfill saved and has not summarized yet. */
+export async function queuedIds(congress: number): Promise<string[]> {
+  const rows = await query(
+    "SELECT id FROM roll_calls WHERE status = 'queued' AND congress = ? ORDER BY year DESC, roll DESC",
+    [congress],
+  );
+  return rows.map((row) => row.id);
+}
+
+/** Adds to a stored number in one step, so that two writers can't lose each other's amounts. */
+export async function addToMeta(key: string, amount: number): Promise<number> {
+  const [row] = await query(
+    `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE
+     SET value = CAST(CAST(meta.value AS DECIMAL(12, 6)) + CAST(excluded.value AS DECIMAL(12, 6)) AS TEXT)
+     RETURNING value`,
+    [key, amount.toFixed(6)],
+  );
+  return Number(row.value);
 }
 
 export async function getMeta(key: string): Promise<string | null> {
