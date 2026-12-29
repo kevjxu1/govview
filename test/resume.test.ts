@@ -58,7 +58,7 @@ test("an empty database starts with the latest 20", async () => {
   assert.equal((await run()).added, 20);
   assert.deepEqual(await getFetchState(), { year: 2026, roll: 22 });
   assert.equal(await hasRollCall({ year: 2026, roll: 2 }), false);
-  assert.equal((await getRollCall("2026-house-3"))!.rollCall.status, "pending");
+  assert.equal((await getRollCall("2026-house-3"))!.status, "pending");
 });
 
 test("a failure holds the position without blocking later roll calls", async () => {

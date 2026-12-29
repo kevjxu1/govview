@@ -85,7 +85,7 @@ test("stops at the spending limit, keeping the rest queued and away from the ref
   // The bill's draft and check, at $0.40 each, then the limit is reached before the next roll call.
   assert.equal(requests, 2);
   assert.equal(Number(await getMeta("backfill_spent")), 0.8);
-  assert.equal((await getRollCall("2025-house-2"))!.rollCall.status, "queued");
+  assert.equal((await getRollCall("2025-house-2"))!.status, "queued");
   assert.deepEqual(await pendingIds(), []);
 });
 
@@ -94,7 +94,7 @@ test("skips amendment summaries when too few have both texts", async () => {
   assert.equal(result.stopped, "amendment-texts");
   assert.equal(result.saved, 0, "nothing is downloaded twice");
   assert.equal(requests, 2, "the bill is not paid for twice, and the amendment not at all");
-  assert.equal((await getRollCall("2025-house-2"))!.rollCall.status, "queued");
+  assert.equal((await getRollCall("2025-house-2"))!.status, "queued");
 });
 
 test("finishes what is left when run again", async () => {
@@ -102,7 +102,7 @@ test("finishes what is left when run again", async () => {
   const result = await run();
   assert.equal(result.stopped, null);
   assert.deepEqual(result.failed, []);
-  assert.equal((await getRollCall("2025-house-2"))!.rollCall.status, "ready");
+  assert.equal((await getRollCall("2025-house-2"))!.status, "ready");
   assert.equal(requests, 4);
   assert.equal(JSON.parse((await getMeta("backfill_progress"))!).phase, "amendments");
 

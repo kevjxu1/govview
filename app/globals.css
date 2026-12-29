@@ -158,12 +158,6 @@ th:first-child {
   text-align: left;
 }
 
-.members {
-  columns: 13rem;
-  padding: 0;
-  list-style: none;
-}
-
 .party {
   color: var(--muted);
   font-size: 0.85rem;

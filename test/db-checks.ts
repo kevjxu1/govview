@@ -37,7 +37,7 @@ export async function checkSavingAndReading(): Promise<void> {
   await saveRollCall(newRollCall);
   const saved = (await getRollCall("new"))!;
   const { members, ...expected } = newRollCall;
-  assert.deepEqual(saved.rollCall, {
+  assert.deepEqual(saved, {
     ...expected,
     status: "pending",
     note: null,
@@ -46,7 +46,11 @@ export async function checkSavingAndReading(): Promise<void> {
     versionLabel: null,
     summary: null,
   });
-  assert.deepEqual(saved.members, members);
+  const { query } = await database();
+  assert.deepEqual(
+    await query("SELECT member_id AS id, name, party, state, choice FROM member_votes WHERE roll_call_id = 'new'"),
+    members,
+  );
   assert.equal(await getRollCall("missing"), null);
   const { items } = await listPage("recent", 10);
   assert.ok(items.every((item) => !("description" in item)), "the front page must not read descriptions");
@@ -58,6 +62,5 @@ export async function checkSavingAndReading(): Promise<void> {
   await advanceFetchState({ year: 2026, roll: 400 });
   assert.deepEqual(await getFetchState(), { year: 2027, roll: 1 }, "the position never moves backward");
 
-  const { query } = await database();
   await assert.rejects(query("INSERT INTO party_votes VALUES ('missing', 'Republican', 0, 0, 0, 0)"), /foreign key/i);
 }

@@ -35,7 +35,7 @@ test("converts the first SQLite layout", async () => {
   old.close();
 
   const converted = (await getRollCall("old"))!;
-  assert.deepEqual(converted.rollCall, {
+  assert.deepEqual(converted, {
     ...oldData,
     description: null,
     status: "pending",
@@ -52,8 +52,8 @@ test("converts the first SQLite layout", async () => {
       generatedBy: "gpt-4.1-mini",
     },
   });
-  assert.equal(converted.members[0].name, "Adams");
   const { query } = await database();
+  assert.deepEqual(await query("SELECT name FROM member_votes"), [{ name: "Adams" }]);
   assert.deepEqual(await query("SELECT source_url, generated_at FROM summaries"), [
     { source_url: "https://example.test/bill.htm", generated_at: null },
   ]);

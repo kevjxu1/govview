@@ -2,7 +2,6 @@ import { ByteLruCache } from "./cache/byte-lru.ts";
 import { CacheAside } from "./cache/cache-aside.ts";
 import { getMember, getMeta, getRollCall, listMembers, listPage, savedCongresses } from "./db.ts";
 import type { Member, Page, Scope, StoredRollCall, Term } from "./db.ts";
-import type { MemberVote } from "./house.ts";
 import { encodeCursor } from "./pagination.ts";
 import type { Cursor, Sort } from "./pagination.ts";
 
@@ -24,7 +23,7 @@ export class RollCallReader {
     return (await this.#cache.getOrLoad(key, () => listPage(sort, limit, after, scope)))!;
   }
 
-  detail(id: string): Promise<{ rollCall: StoredRollCall; members: MemberVote[] } | null> {
+  detail(id: string): Promise<StoredRollCall | null> {
     return this.#cache.getOrLoad(`roll:${id}`, () => getRollCall(id));
   }
 

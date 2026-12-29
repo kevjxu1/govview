@@ -123,7 +123,7 @@ async function run(log: (message: string) => void, now: Date) {
   // Newest first, so readers see recent summaries soonest when catching up.
   // Queued ones belong to a backfill that is under way.
   const stored = found
-    .map((result) => result!.rollCall)
+    .map((rollCall) => rollCall!)
     .filter((rollCall) => rollCall.status !== "queued")
     .sort((a, b) => b.year - a.year || b.roll - a.roll);
   const sources = createSources();

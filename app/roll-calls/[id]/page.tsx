@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { explainRollCall } from "../../../lib/explain.ts";
-import type { Choice } from "../../../lib/house.ts";
 import { kindLabel } from "../../../lib/kind.ts";
 import { reader } from "../../../lib/roll-call-reader.ts";
 import { OFFICIAL_SOURCE } from "../../../lib/summary-text.ts";
@@ -9,17 +8,9 @@ import { formatDate, isWaiting, PartyTable, SourceLink, Tally } from "../../part
 
 export const dynamic = "force-dynamic";
 
-const GROUPS: [Choice, string][] = [
-  ["yes", "Voted yea"],
-  ["no", "Voted nay"],
-  ["present", "Voted present"],
-  ["not_voting", "Did not vote"],
-];
-
 export default async function RollCallPage({ params }: { params: Promise<{ id: string }> }) {
-  const found = await reader().detail((await params).id);
-  if (!found) notFound();
-  const { rollCall, members } = found;
+  const rollCall = await reader().detail((await params).id);
+  if (!rollCall) notFound();
   const { summary } = rollCall;
 
   return (
@@ -91,32 +82,6 @@ export default async function RollCallPage({ params }: { params: Promise<{ id: s
       <section>
         <h2>By party</h2>
         <PartyTable rollCall={rollCall} />
-      </section>
-
-      <section>
-        <h2>How each member voted</h2>
-        <p className="muted">D is Democrat, R is Republican, I is Independent.</p>
-        {GROUPS.map(([choice, label]) => {
-          const group = members.filter((m) => m.choice === choice);
-          if (!group.length) return null;
-          return (
-            <div key={choice}>
-              <h3>
-                {label} ({group.length})
-              </h3>
-              <ul className="members">
-                {group.map((m) => (
-                  <li key={m.id}>
-                    <Link href={`/members/${m.id}`} prefetch={false}>
-                      {m.name}
-                    </Link>{" "}
-                    <span className={`party ${m.party}`}>{m.party}-{m.state}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
       </section>
     </>
   );

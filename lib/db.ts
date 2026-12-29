@@ -333,16 +333,11 @@ export async function saveProfiles(profiles: Profile[]): Promise<void> {
   });
 }
 
-export async function getRollCall(id: string): Promise<{ rollCall: StoredRollCall; members: MemberVote[] } | null> {
+export async function getRollCall(id: string): Promise<StoredRollCall | null> {
   const [row] = await query(`SELECT ${COLUMNS}, v.description ${FROM} WHERE v.id = ?`, [id]);
   if (!row) return null;
   const parties = partiesByRollCall(await query(`${PARTIES} WHERE roll_call_id = ? ${PARTY_ORDER}`, [id]));
-  const members: MemberVote[] = await query(
-    `SELECT member_id AS id, name, party, state, choice FROM member_votes
-     WHERE roll_call_id = ? ORDER BY name, state`,
-    [id],
-  );
-  return { rollCall: toListedRollCall(row, parties.get(id) ?? []) as StoredRollCall, members };
+  return toListedRollCall(row, parties.get(id) ?? []) as StoredRollCall;
 }
 
 export type Position = { year: number; roll: number };

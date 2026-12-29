@@ -109,7 +109,7 @@ export async function backfill({
   try {
     await saveAll(congress, result, attempt, progress);
 
-    const found = await Promise.all((await queuedIds(congress)).map(async (id) => (await getRollCall(id))!.rollCall));
+    const found = await Promise.all((await queuedIds(congress)).map(async (id) => (await getRollCall(id))!));
     const bills = found.filter((rollCall) => !rollCall.isAmendment);
     // Votes on the same bill run together, so the model can reuse its cache of the bill.
     const amendments = found

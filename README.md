@@ -7,7 +7,6 @@ Plain-language view of the latest and most contested U.S. House votes, to help p
 - Lists recent House roll calls (votes recorded name by name), sorted by recency or by how close they were.
 - Shows an AI-written summary of each measure or amendment, a link to the source text, and totals by party.
 - Labels each vote as an amendment, bill or resolution.
-- Shows how every member voted.
 - Has a page for each representative: their votes sorted by date or closeness, and filtered to missed votes or votes against their own party.
 - Narrows the lists to one Congress.
 
