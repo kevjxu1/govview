@@ -55,7 +55,7 @@ export function SourceLink({ rollCall }: { rollCall: RollCallCard }) {
   if (!rollCall.sourceUrl) return null;
   return (
     <a href={rollCall.sourceUrl} target="_blank" rel="noreferrer">
-      {rollCall.versionLabel ? "Read the source text" : "Bill page on Congress.gov"}
+      {rollCall.versionLabel ? "Source text" : "Bill page on Congress.gov"}
     </a>
   );
 }
