@@ -9,15 +9,15 @@ import { RollCallList } from "./roll-call-list.tsx";
 export const dynamic = "force-dynamic";
 
 const SORTS: Record<Sort, { label: string; heading: string; explanation?: string }> = {
-  recent: { label: "Most recent", heading: "Latest House votes" },
+  recent: { label: "Most recent", heading: "Latest House roll calls" },
   contested: {
     label: "Most contested",
-    heading: "Most contested House votes",
+    heading: "Most contested House roll calls",
     explanation: "Ordered by how close yea and nay were among the stored votes. ",
   },
   "least-contested": {
     label: "Least contested",
-    heading: "Least contested House votes",
+    heading: "Least contested House roll calls",
     explanation: "Ordered by how far apart yea and nay were among the stored votes, widest gap first. ",
   },
 };

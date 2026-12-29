@@ -29,7 +29,7 @@ Built with TypeScript and Next.js. Data is stored in PostgreSQL in production an
 
 `next dev` and `next start` write JSON lines (Pino) to `LOG_DIR`: `.local/logs` by default, `/var/log/govview` in the Docker image. Each UTC day and each server start gets its own file, `govview-<date>-<startup id>-<n>.jsonl`.
 
-- Each request records a server-generated ID, the method, the route template (such as `/votes/[id]`, or `unmatched`), the status and the latency. Never URLs, query strings, bodies, headers or tokens.
+- Each request records a server-generated ID, the method, the route template (such as `/roll-calls/[id]`, or `unmatched`), the status and the latency. Never URLs, query strings, bodies, headers or tokens.
 - Errors record a code (such as `HTTP_500`), plus the roll number and processing step where they apply. Never messages or stacks. Give new errors a code with `codedError`.
 - Files stay plain for ages 0-6 days, are archived as `.tar.gz` from day 7 and deleted at day 30, counting from the date in the name. This runs at startup and daily at 00:05 UTC; `npm run logs:maintain` runs it by hand.
 - If a log cannot be written, the server stops.

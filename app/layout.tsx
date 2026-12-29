@@ -17,7 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <header>
           <Link href="/" className="brand">GovView</Link>
           <nav aria-label="Main">
-            <Link href="/">Votes</Link>
+            <Link href="/">Roll Calls</Link>
             <Link href="/members">Representatives</Link>
           </nav>
           <span>Currently covering U.S. House votes</span>

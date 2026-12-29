@@ -166,7 +166,7 @@ test("logs each request of a real HTTP server without URLs, headers or client ID
     headers: { "x-request-id": "secret-id", authorization: "Bearer secret-token", cookie: "secret-cookie" },
     body: "secret-body",
   });
-  await send("/votes/2026-house-1?x=secret-query");
+  await send("/roll-calls/2026-house-1?x=secret-query");
   await send("/nothing");
   await new Promise((resolve) => setImmediate(resolve));
   await stop();
@@ -176,7 +176,7 @@ test("logs each request of a real HTTP server without URLs, headers or client ID
   const requests = lines.filter((entry) => entry.msg === "request completed");
   assert.deepEqual(
     requests.map(({ method, route, statusCode }) => [method, route, statusCode]),
-    [["POST", "/api/roll-calls", 500], ["GET", "/votes/[id]", 200], ["GET", "unmatched", 404]],
+    [["POST", "/api/roll-calls", 500], ["GET", "/roll-calls/[id]", 200], ["GET", "unmatched", 404]],
   );
   for (const entry of requests) {
     assert.match(entry.requestId, /^[0-9a-f-]{36}$/);
@@ -230,7 +230,7 @@ test("has a route template for every page and API route", async () => {
   assert.ok(routes.length >= 3);
   for (const route of routes) assert.equal(routeTemplate(route.replace(/\[\w+\]/g, "value")), route);
   assert.equal(routeTemplate("/_next/static/chunks/app.js"), "/_next/static/[...path]");
-  assert.equal(routeTemplate("/votes/1/extra"), "unmatched");
+  assert.equal(routeTemplate("/roll-calls/1/extra"), "unmatched");
   assert.equal(routeTemplate("http://example.com/?token=secret"), "unmatched");
 });
 

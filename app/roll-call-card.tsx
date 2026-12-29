@@ -32,7 +32,7 @@ export function Card({ rollCall, voter }: { rollCall: RollCallCard; voter?: stri
         {formatDate(rollCall.votedAt)} · Roll call {rollCall.roll} · {rollCall.legisNum}
       </p>
       <h2>
-        <Link href={`/votes/${rollCall.id}`}>{rollCall.title}</Link>
+        <Link href={`/roll-calls/${rollCall.id}`}>{rollCall.title}</Link>
       </h2>
       {voter && rollCall.member && <MemberChoice rollCall={rollCall} voter={voter} />}
       {rollCall.summary ? (

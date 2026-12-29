@@ -9,7 +9,7 @@ import { errorCode, serverLog, setServerLog } from "./log.ts";
 // Every page and API route, plus Next.js's scripts and styles. A test compares this with the app folder.
 const ROUTES = [
   "/",
-  "/votes/[id]",
+  "/roll-calls/[id]",
   "/members",
   "/members/[id]",
   "/api/roll-calls",
